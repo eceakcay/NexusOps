@@ -312,70 +312,70 @@ public class DeviceServiceTests
     }
 
 
-[Fact]
-public async Task UpdateAsync_WithInvalidLocation_ShouldNotModifyDevice()
-{
-    var device = CreateDevice();
+    [Fact]
+    public async Task UpdateAsync_WithInvalidLocation_ShouldNotModifyDevice()
+    {
+        var device = CreateDevice();
 
-    SetupDevice(device);
+        SetupDevice(device);
 
-    var request = new UpdateDeviceRequest(
-        "Updated Sensor",
-        "");
+        var request = new UpdateDeviceRequest(
+            "Updated Sensor",
+            "");
 
-    await Assert.ThrowsAsync<DomainException>(() =>
-        _service.UpdateAsync(device.Id, request));
+        await Assert.ThrowsAsync<DomainException>(() =>
+            _service.UpdateAsync(device.Id, request));
 
-    Assert.Equal("Sensor 01", device.Name);
-    Assert.Equal("Ankara", device.Location);
+        Assert.Equal("Sensor 01", device.Name);
+        Assert.Equal("Ankara", device.Location);
 
-    _repositoryMock.Verify(
-        r => r.Update(It.IsAny<Device>()),
-        Times.Never);
+        _repositoryMock.Verify(
+            r => r.Update(It.IsAny<Device>()),
+            Times.Never);
 
-    VerifySaveChanges(Times.Never());
-}
+        VerifySaveChanges(Times.Never());
+    }
 
 
-[Fact]
-public async Task RegisterAsync_ShouldForwardCancellationToken()
-{
-    using var cancellationTokenSource =
-        new CancellationTokenSource();
+    [Fact]
+    public async Task RegisterAsync_ShouldForwardCancellationToken()
+    {
+        using var cancellationTokenSource =
+            new CancellationTokenSource();
 
-    var cancellationToken =
-        cancellationTokenSource.Token;
+        var cancellationToken =
+            cancellationTokenSource.Token;
 
-    var request = new RegisterDeviceRequest(
-        "Sensor 01",
-        DeviceType.TemperatureSensor,
-        "Ankara");
+        var request = new RegisterDeviceRequest(
+            "Sensor 01",
+            DeviceType.TemperatureSensor,
+            "Ankara");
 
-    _repositoryMock
-        .Setup(r => r.AddAsync(
-            It.IsAny<Device>(),
-            cancellationToken))
-        .Returns(Task.CompletedTask);
+        _repositoryMock
+            .Setup(r => r.AddAsync(
+                It.IsAny<Device>(),
+                cancellationToken))
+            .Returns(Task.CompletedTask);
 
-    _unitOfWorkMock
-        .Setup(u => u.SaveChangesAsync(
-            cancellationToken))
-        .ReturnsAsync(1);
+        _unitOfWorkMock
+            .Setup(u => u.SaveChangesAsync(
+                cancellationToken))
+            .ReturnsAsync(1);
 
-    await _service.RegisterAsync(
-        request,
-        cancellationToken);
+        await _service.RegisterAsync(
+            request,
+            cancellationToken);
 
-    _repositoryMock.Verify(
-        r => r.AddAsync(
-            It.IsAny<Device>(),
-            cancellationToken),
-        Times.Once);
+        _repositoryMock.Verify(
+            r => r.AddAsync(
+                It.IsAny<Device>(),
+                cancellationToken),
+            Times.Once);
 
-    _unitOfWorkMock.Verify(
-        u => u.SaveChangesAsync(
-            cancellationToken),
-        Times.Once);
-}
+        _unitOfWorkMock.Verify(
+            u => u.SaveChangesAsync(
+                cancellationToken),
+            Times.Once);
+    }
 
 }
