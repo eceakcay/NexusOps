@@ -149,4 +149,47 @@ public class DeviceTests
             DeviceType.TemperatureSensor,
             "Ankara");
     }
+
+
+[Fact]
+public void UpdateDetails_WithValidValues_ShouldUpdateDevice()
+{
+    var device = new Device(
+        "Sensor 01",
+        DeviceType.TemperatureSensor,
+        "Ankara");
+
+    device.UpdateDetails(
+        "Updated Sensor",
+        "Istanbul");
+
+    Assert.Equal("Updated Sensor", device.Name);
+    Assert.Equal("Istanbul", device.Location);
+    Assert.NotNull(device.UpdatedAt);
+}
+
+[Theory]
+[InlineData("", "Istanbul")]
+[InlineData("Updated Sensor", "")]
+[InlineData(" ", "Istanbul")]
+[InlineData("Updated Sensor", " ")]
+public void UpdateDetails_WithInvalidValues_ShouldNotModifyDevice(
+    string name,
+    string location)
+{
+    var device = new Device(
+        "Sensor 01",
+        DeviceType.TemperatureSensor,
+        "Ankara");
+
+    var originalUpdatedAt = device.UpdatedAt;
+
+    Assert.Throws<DomainException>(() =>
+        device.UpdateDetails(name, location));
+
+    Assert.Equal("Sensor 01", device.Name);
+    Assert.Equal("Ankara", device.Location);
+    Assert.Equal(originalUpdatedAt, device.UpdatedAt);
+}
+
 }

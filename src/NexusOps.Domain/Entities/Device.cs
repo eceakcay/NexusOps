@@ -79,4 +79,25 @@ public class Device : BaseEntity
 
         MarkAsUpdated();
     }
+
+public void UpdateDetails(string name, string location)
+{
+    if (string.IsNullOrWhiteSpace(name))
+    {
+        throw new DomainException(
+            "Device name cannot be empty.");
+    }
+
+    if (string.IsNullOrWhiteSpace(location))
+    {
+        throw new DomainException(
+            "Device location cannot be empty.");
+    }
+
+    Name = name.Trim();
+    Location = location.Trim();
+
+    MarkAsUpdated();
+}
+
 }
