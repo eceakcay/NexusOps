@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Grpc.AspNetCore" Version="2.85.0" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -20,5 +21,10 @@
     <ProjectReference Include="..\NexusOps.Application\NexusOps.Application.csproj" />
     <ProjectReference Include="..\NexusOps.Infrastructure\NexusOps.Infrastructure.csproj" />
   </ItemGroup>
+
+    <ItemGroup>
+    <Protobuf Include="../../protos/nexusops.proto"
+              GrpcServices="Server" />
+</ItemGroup>
 
 </Project>

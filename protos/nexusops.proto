@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+option csharp_namespace = "NexusOps.Grpc.Contracts";
+
+package nexusops.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service DeviceGateway {
+    rpc RegisterDevice (RegisterDeviceRequest)
+        returns (DeviceReply);
+
+    rpc Heartbeat (HeartbeatRequest)
+        returns (DeviceReply);
+
+    rpc SendTelemetry (TelemetryRequest)
+        returns (TelemetryReply);
+
+    rpc StreamTelemetry (stream TelemetryRequest)
+        returns (TelemetryStreamReply);
+}
+
+message RegisterDeviceRequest {
+    string name = 1;
+    int32 type = 2;
+    string location = 3;
+}
+
+message HeartbeatRequest {
+    string device_id = 1;
+}
+
+message DeviceReply {
+    string id = 1;
+    string name = 2;
+    int32 type = 3;
+    int32 status = 4;
+    string location = 5;
+}
+
+message TelemetryRequest {
+    string device_id = 1;
+    int32 metric_type = 2;
+    optional double value = 3;
+    google.protobuf.Timestamp timestamp = 4;
+}
+
+message TelemetryReply {
+    string id = 1;
+    string device_id = 2;
+    int32 metric_type = 3;
+    double value = 4;
+    google.protobuf.Timestamp timestamp = 5;
+}
+
+message TelemetryStreamReply {
+    int32 accepted_count = 1;
+    int32 rejected_count = 2;
+    string message = 3;
+}

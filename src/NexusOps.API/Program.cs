@@ -4,8 +4,29 @@ using NexusOps.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 using Scalar.AspNetCore;
 using NexusOps.API.Communication.Tcp;
+using NexusOps.API.Communication.Grpc;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Local gRPC development endpoints
+if (builder.Environment.IsDevelopment() &&
+    builder.Configuration.GetValue<bool>("Grpc:Enabled"))
+{
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        options.ListenLocalhost(5104, listenOptions =>
+        {
+            listenOptions.Protocols = HttpProtocols.Http1;
+        });
+
+        options.ListenLocalhost(5105, listenOptions =>
+        {
+            listenOptions.Protocols = HttpProtocols.Http2;
+        });
+    });
+}
+
 
 // Controllers
 builder.Services.AddControllers()
@@ -38,6 +59,7 @@ builder.Services.AddControllers()
 
 // OpenAPI
 builder.Services.AddOpenApi();
+builder.Services.AddGrpc();
 
 // Global Exception Handling
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
@@ -94,11 +116,21 @@ if (app.Environment.IsDevelopment())
 }
 
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsDevelopment() ||
+    !app.Configuration.GetValue<bool>("Grpc:Enabled"))
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseAuthorization();
 
 app.MapControllers();
+
+if (app.Environment.IsDevelopment() &&
+    app.Configuration.GetValue<bool>("Grpc:Enabled"))
+{
+    app.MapGrpcService<DeviceGrpcService>();
+}
 
 app.Run();
 

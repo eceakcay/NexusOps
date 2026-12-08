@@ -1,6 +1,7 @@
 ﻿using NexusOps.Simulator.Configuration;
 using NexusOps.Simulator.Services;
 using NexusOps.Simulator.Communication.Tcp;
+using NexusOps.Simulator.Communication.Grpc;
 
 Console.WriteLine("====================================");
 Console.WriteLine("     NEXUSOPS DEVICE SIMULATOR");
@@ -47,7 +48,23 @@ try
             "--tcp",
             StringComparison.OrdinalIgnoreCase));
 
-    if (useTcp)
+    var useGrpc = args.Any(argument =>
+        argument.Equals(
+            "--grpc",
+            StringComparison.OrdinalIgnoreCase));
+
+    if (useGrpc)
+    {
+        var grpcSimulationService =
+            new GrpcSimulationService(
+                apiClient,
+                generator);
+
+        await grpcSimulationService.RunAsync(
+            "http://localhost:5105",
+            cancellationTokenSource.Token);
+    }
+    else if (useTcp)
     {
         using var tcpClient = new TcpDeviceClient();
 
@@ -67,8 +84,8 @@ try
         await simulationService.RunAsync(
             cancellationTokenSource.Token);
     }
-
 }
+
 
 catch (OperationCanceledException)
     when (cancellationTokenSource.IsCancellationRequested)
