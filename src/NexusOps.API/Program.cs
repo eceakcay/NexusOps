@@ -2,6 +2,7 @@ using NexusOps.API.ExceptionHandlers;
 using NexusOps.Application;
 using NexusOps.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -62,7 +63,13 @@ app.UseExceptionHandler();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+
+    app.MapScalarApiReference(options =>
+    {
+        options.WithTitle("NexusOps API");
+    });
 }
+
 
 app.UseHttpsRedirection();
 

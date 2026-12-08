@@ -27,9 +27,16 @@ public sealed class DevicesController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
+    [ProducesResponseType(
+        typeof(DeviceResponse),
+        StatusCodes.Status200OK)]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status404NotFound)]
+
     public async Task<ActionResult<DeviceResponse>> GetById(
-        Guid id,
-        CancellationToken cancellationToken)
+            Guid id,
+            CancellationToken cancellationToken)
     {
         var device = await _deviceService.GetByIdAsync(
             id,
@@ -39,9 +46,19 @@ public sealed class DevicesController : ControllerBase
     }
 
     [HttpPost]
+    [ProducesResponseType(
+        typeof(DeviceResponse),
+        StatusCodes.Status201Created)]
+    [ProducesResponseType(
+        typeof(ValidationProblemDetails),
+        StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status500InternalServerError)]
+
     public async Task<ActionResult<DeviceResponse>> Register(
-        [FromBody] RegisterDeviceApiRequest request,
-        CancellationToken cancellationToken)
+            [FromBody] RegisterDeviceApiRequest request,
+            CancellationToken cancellationToken)
     {
         var applicationRequest = new RegisterDeviceRequest(
             request.Name!,
@@ -106,9 +123,18 @@ public sealed class DevicesController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
+    [ProducesResponseType(
+        StatusCodes.Status204NoContent)]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status404NotFound)]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status409Conflict)]
+
     public async Task<IActionResult> Delete(
-        Guid id,
-        CancellationToken cancellationToken)
+            Guid id,
+            CancellationToken cancellationToken)
     {
         await _deviceService.DeleteAsync(
             id,
