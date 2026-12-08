@@ -1,5 +1,6 @@
 ﻿using NexusOps.Simulator.Configuration;
 using NexusOps.Simulator.Services;
+using NexusOps.Simulator.Communication.Tcp;
 
 Console.WriteLine("====================================");
 Console.WriteLine("     NEXUSOPS DEVICE SIMULATOR");
@@ -41,9 +42,27 @@ var simulationService =
 
 try
 {
-    await simulationService.RunAsync(
-        cancellationTokenSource.Token);
+    var useTcp = args.Any(argument =>
+        argument.Equals(
+            "--tcp",
+            StringComparison.OrdinalIgnoreCase));
+
+    if (useTcp)
+    {
+        var tcpClient = new TcpDeviceClient();
+
+        await tcpClient.RunAsync(
+            "127.0.0.1",
+            9000,
+            cancellationTokenSource.Token);
+    }
+    else
+    {
+        await simulationService.RunAsync(
+            cancellationTokenSource.Token);
+    }
 }
+
 catch (OperationCanceledException)
     when (cancellationTokenSource.IsCancellationRequested)
 {

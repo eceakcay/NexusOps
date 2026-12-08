@@ -3,6 +3,7 @@ using NexusOps.Application;
 using NexusOps.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 using Scalar.AspNetCore;
+using NexusOps.API.Communication.Tcp;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -53,6 +54,26 @@ var connectionString = builder.Configuration
 
 // Infrastructure Layer
 builder.Services.AddInfrastructure(connectionString);
+
+// TCP Communication
+builder.Services
+    .AddOptions<TcpServerOptions>()
+    .BindConfiguration(TcpServerOptions.SectionName)
+    .Validate(options =>
+        System.Net.IPAddress.TryParse(options.Host, out _),
+        "Invalid TCP host address.")
+    .Validate(options =>
+        options.Port is >= 1 and <= 65535,
+        "Invalid TCP port.")
+    .Validate(options =>
+        options.MaxConnections > 0 &&
+        options.MaxMessageBytes > 0 &&
+        options.IdleTimeoutSeconds > 0,
+        "TCP limits must be greater than zero.")
+    .ValidateOnStart();
+
+builder.Services.AddHostedService<TcpServerService>();
+
 
 var app = builder.Build();
 
