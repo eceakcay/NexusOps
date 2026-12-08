@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using NexusOps.Application.DTOs.Telemetry;
 using NexusOps.Application.Interfaces.Services;
 using NexusOps.Domain.Enums;
+using NexusOps.API.Contracts.Telemetry;
 
 namespace NexusOps.API.Controllers;
 
@@ -20,11 +21,17 @@ public sealed class TelemetryController : ControllerBase
 
     [HttpPost]
     public async Task<ActionResult<TelemetryResponse>> Record(
-        [FromBody] RecordTelemetryRequest request,
+        [FromBody] RecordTelemetryApiRequest request,
         CancellationToken cancellationToken)
     {
+        var applicationRequest = new RecordTelemetryRequest(
+            request.DeviceId!.Value,
+            request.MetricType!.Value,
+            request.Value!.Value,
+            request.Timestamp!.Value);
+
         var telemetry = await _telemetryService.RecordAsync(
-            request,
+            applicationRequest,
             cancellationToken);
 
         return CreatedAtAction(
@@ -32,6 +39,7 @@ public sealed class TelemetryController : ControllerBase
             new { id = telemetry.Id },
             telemetry);
     }
+
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<TelemetryResponse>> GetById(

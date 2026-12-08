@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using NexusOps.Application.DTOs.Alerts;
 using NexusOps.Application.Interfaces.Services;
 using NexusOps.Domain.Enums;
+using NexusOps.API.Contracts.Alerts;
 
 namespace NexusOps.API.Controllers;
 
@@ -19,11 +20,16 @@ public sealed class AlertsController : ControllerBase
 
     [HttpPost]
     public async Task<ActionResult<AlertResponse>> Create(
-        [FromBody] CreateAlertRequest request,
+        [FromBody] CreateAlertApiRequest request,
         CancellationToken cancellationToken)
     {
+        var applicationRequest = new CreateAlertRequest(
+            request.DeviceId!.Value,
+            request.Message!,
+            request.Severity!.Value);
+
         var alert = await _alertService.CreateAsync(
-            request,
+            applicationRequest,
             cancellationToken);
 
         return CreatedAtAction(
@@ -31,6 +37,7 @@ public sealed class AlertsController : ControllerBase
             new { id = alert.Id },
             alert);
     }
+
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<AlertResponse>> GetById(
