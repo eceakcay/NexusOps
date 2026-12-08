@@ -72,6 +72,8 @@ builder.Services
         "TCP limits must be greater than zero.")
     .ValidateOnStart();
 
+builder.Services.AddScoped<TcpMessageHandler>();
+
 builder.Services.AddHostedService<TcpServerService>();
 
 

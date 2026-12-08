@@ -1,43 +1,45 @@
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
+using NexusOps.Simulator.Communication.Tcp.Models;
 
 namespace NexusOps.Simulator.Communication.Tcp;
 
-public sealed class TcpDeviceClient
+public sealed class TcpDeviceClient : IDisposable
 {
-    public async Task RunAsync(
+    private static readonly JsonSerializerOptions JsonOptions =
+        new(JsonSerializerDefaults.Web);
+
+    private readonly TcpClient _client = new();
+
+    private StreamReader? _reader;
+    private StreamWriter? _writer;
+
+    public async Task ConnectAsync(
         string host,
         int port,
         CancellationToken cancellationToken = default)
     {
-        using var client = new TcpClient();
-
-        Console.WriteLine(
-            $"Connecting to {host}:{port}...");
-
-        using (var connectionTimeout =
+        using var timeoutSource =
             CancellationTokenSource
-                .CreateLinkedTokenSource(cancellationToken))
-        {
-            connectionTimeout.CancelAfter(
-                TimeSpan.FromSeconds(10));
+                .CreateLinkedTokenSource(cancellationToken);
 
-            await client.ConnectAsync(
-                host,
-                port,
-                connectionTimeout.Token);
-        }
+        timeoutSource.CancelAfter(
+            TimeSpan.FromSeconds(10));
 
-        Console.WriteLine("TCP connection established.");
+        await _client.ConnectAsync(
+            host,
+            port,
+            timeoutSource.Token);
 
-        using var stream = client.GetStream();
+        var stream = _client.GetStream();
 
-        using var reader = new StreamReader(
+        _reader = new StreamReader(
             stream,
             Encoding.UTF8,
             leaveOpen: true);
 
-        using var writer = new StreamWriter(
+        _writer = new StreamWriter(
             stream,
             new UTF8Encoding(false),
             leaveOpen: true)
@@ -46,42 +48,65 @@ public sealed class TcpDeviceClient
             NewLine = "\n"
         };
 
-        var messages = new[]
+        Console.WriteLine(
+            $"Connected to TCP Server {host}:{port}");
+    }
+
+    public async Task<string> SendRawAsync(
+        string message,
+        CancellationToken cancellationToken = default)
+    {
+        if (_reader is null || _writer is null)
         {
-            "PING",
-            "HELLO NEXUSOPS",
-            "DEVICE SIMULATOR CONNECTED"
-        };
-
-        foreach (var message in messages)
-        {
-            using var timeoutSource =
-                CancellationTokenSource
-                    .CreateLinkedTokenSource(
-                        cancellationToken);
-
-            timeoutSource.CancelAfter(
-                TimeSpan.FromSeconds(10));
-
-            await writer.WriteLineAsync(
-                message.AsMemory(),
-                timeoutSource.Token);
-
-            Console.WriteLine($"[SENT] {message}");
-
-            var response = await reader.ReadLineAsync(
-                timeoutSource.Token);
-
-            if (response is null)
-            {
-                throw new IOException(
-                    "TCP server closed the connection.");
-            }
-
-            Console.WriteLine(
-                $"[RECEIVED] {response}");
+            throw new InvalidOperationException(
+                "TCP client is not connected.");
         }
 
-        Console.WriteLine("TCP communication completed.");
+        using var timeoutSource =
+            CancellationTokenSource
+                .CreateLinkedTokenSource(cancellationToken);
+
+        timeoutSource.CancelAfter(
+            TimeSpan.FromSeconds(10));
+
+        await _writer.WriteLineAsync(
+            message.AsMemory(),
+            timeoutSource.Token);
+
+        return await _reader.ReadLineAsync(
+            timeoutSource.Token)
+            ?? throw new IOException(
+                "TCP server closed the connection.");
+    }
+
+    public async Task<TcpResponse> SendAsync(
+        string type,
+        object payload,
+        CancellationToken cancellationToken = default)
+    {
+        var request = new TcpRequest(
+            type,
+            payload);
+
+        var json = JsonSerializer.Serialize(
+            request,
+            JsonOptions);
+
+        var response = await SendRawAsync(
+            json,
+            cancellationToken);
+
+        return JsonSerializer.Deserialize<TcpResponse>(
+            response,
+            JsonOptions)
+            ?? throw new InvalidOperationException(
+                "Invalid TCP response.");
+    }
+
+    public void Dispose()
+    {
+        _writer?.Dispose();
+        _reader?.Dispose();
+        _client.Dispose();
     }
 }

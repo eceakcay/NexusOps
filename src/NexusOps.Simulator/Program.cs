@@ -49,9 +49,15 @@ try
 
     if (useTcp)
     {
-        var tcpClient = new TcpDeviceClient();
+        using var tcpClient = new TcpDeviceClient();
 
-        await tcpClient.RunAsync(
+        var tcpSimulationService =
+            new TcpSimulationService(
+                tcpClient,
+                apiClient,
+                generator);
+
+        await tcpSimulationService.RunAsync(
             "127.0.0.1",
             9000,
             cancellationTokenSource.Token);
@@ -61,6 +67,7 @@ try
         await simulationService.RunAsync(
             cancellationTokenSource.Token);
     }
+
 }
 
 catch (OperationCanceledException)

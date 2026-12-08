@@ -2,21 +2,30 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Microsoft.Extensions.Options;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace NexusOps.API.Communication.Tcp;
 
 public sealed class TcpServerService : BackgroundService
 {
+    private static readonly JsonSerializerOptions JsonOptions =
+        new(JsonSerializerDefaults.Web);
+
     private readonly TcpServerOptions _options;
     private readonly ILogger<TcpServerService> _logger;
+    private readonly IServiceScopeFactory _scopeFactory;
 
     public TcpServerService(
         IOptions<TcpServerOptions> options,
-        ILogger<TcpServerService> logger)
+        ILogger<TcpServerService> logger,
+        IServiceScopeFactory scopeFactory)
     {
         _options = options.Value;
         _logger = logger;
+        _scopeFactory = scopeFactory;
     }
+
 
     protected override async Task ExecuteAsync(
         CancellationToken stoppingToken)
@@ -185,7 +194,9 @@ public sealed class TcpServerService : BackgroundService
                             endpoint,
                             message);
 
-                        var response = CreateResponse(message);
+                        var response = await CreateResponseAsync(
+    message,
+    timeoutSource.Token);
 
                         await SendResponseAsync(
                             stream,
@@ -218,7 +229,9 @@ public sealed class TcpServerService : BackgroundService
         }
     }
 
-    private static string CreateResponse(string message)
+    private async Task<string> CreateResponseAsync(
+        string message,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(message))
         {
@@ -232,8 +245,26 @@ public sealed class TcpServerService : BackgroundService
             return "PONG";
         }
 
-        return $"ACK: {message}";
+        if (!message.TrimStart().StartsWith("{"))
+        {
+            return $"ACK: {message}";
+        }
+
+        await using var scope =
+            _scopeFactory.CreateAsyncScope();
+
+        var handler = scope.ServiceProvider
+            .GetRequiredService<TcpMessageHandler>();
+
+        var response = await handler.HandleAsync(
+            message,
+            cancellationToken);
+
+        return JsonSerializer.Serialize(
+            response,
+            JsonOptions);
     }
+
 
     private static async Task SendResponseAsync(
         NetworkStream stream,
