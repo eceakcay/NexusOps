@@ -7,6 +7,7 @@
     <Project Path="src/NexusOps.Simulator/NexusOps.Simulator.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/NexusOps.IntegrationTests/NexusOps.IntegrationTests.csproj" />
     <Project Path="tests/NexusOps.UnitTests/NexusOps.UnitTests.csproj" />
   </Folder>
 </Solution>
