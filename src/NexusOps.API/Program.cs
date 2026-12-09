@@ -10,6 +10,8 @@ using NexusOps.API.BackgroundServices;
 using NexusOps.API.Hubs;
 using NexusOps.API.Services;
 using NexusOps.Application.Interfaces.Services;
+using NexusOps.Application.Interfaces.Caching;
+using NexusOps.Infrastructure.Caching;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -87,6 +89,24 @@ var connectionString = builder.Configuration
 
 // Infrastructure Layer
 builder.Services.AddInfrastructure(connectionString);
+
+// Redis Distributed Caching
+if (builder.Configuration.GetValue<bool>("Redis:Enabled"))
+{
+    builder.Services.AddStackExchangeRedisCache(options =>
+    {
+        options.Configuration =
+            builder.Configuration["Redis:Configuration"];
+
+        options.InstanceName =
+            builder.Configuration["Redis:InstanceName"]
+                ?? "nexusops:";
+    });
+
+    builder.Services.AddSingleton<
+        ICacheService,
+        RedisCacheService>();
+}
 
 // TCP Communication
 builder.Services
