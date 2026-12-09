@@ -491,3 +491,7 @@ $RECYCLE.BIN/
 .env.*
 !.env.example
 .DS_Store
+
+# Application log files
+logs/
+*.log
