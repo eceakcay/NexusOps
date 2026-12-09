@@ -14,8 +14,13 @@ using NexusOps.Application.Interfaces.Caching;
 using NexusOps.Infrastructure.Caching;
 using NexusOps.Application.Interfaces.Messaging;
 using NexusOps.Infrastructure.Messaging;
+using Serilog;
+using NexusOps.API.Middleware;
+using NexusOps.API.Observability;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddNexusOpsLogging();
 
 // Local gRPC development endpoints
 if (builder.Environment.IsDevelopment() &&
@@ -183,8 +188,15 @@ builder.Services
     .AddHostedService<DeviceMonitoringService>();
 
 
+builder.AddNexusOpsHealthChecks();
+
+builder.AddNexusOpsMetrics();
 
 var app = builder.Build();
+
+app.UseMiddleware<CorrelationIdMiddleware>();
+
+app.UseSerilogRequestLogging();
 
 // Global Exception Handling Middleware
 app.UseExceptionHandler();
@@ -220,6 +232,13 @@ if (app.Environment.IsDevelopment() &&
     app.Configuration.GetValue<bool>("Grpc:Enabled"))
 {
     app.MapGrpcService<DeviceGrpcService>();
+}
+
+app.MapNexusOpsHealthChecks();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapPrometheusScrapingEndpoint();
 }
 
 app.Run();
