@@ -12,6 +12,8 @@ using NexusOps.API.Services;
 using NexusOps.Application.Interfaces.Services;
 using NexusOps.Application.Interfaces.Caching;
 using NexusOps.Infrastructure.Caching;
+using NexusOps.Application.Interfaces.Messaging;
+using NexusOps.Infrastructure.Messaging;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -71,8 +73,43 @@ builder.Services.AddGrpc();
 builder.Services.AddSignalR();
 
 builder.Services.AddSingleton<
-    IRealtimeNotifier,
     SignalRRealtimeNotifier>();
+
+// RabbitMQ Messaging
+builder.Services
+    .AddOptions<RabbitMqOptions>()
+    .BindConfiguration(
+        RabbitMqOptions.SectionName)
+    .Validate(options =>
+        !options.Enabled ||
+        (
+            !string.IsNullOrWhiteSpace(
+                options.HostName) &&
+            !string.IsNullOrWhiteSpace(
+                options.UserName) &&
+            !string.IsNullOrWhiteSpace(
+                options.Password) &&
+            options.Port is >= 1 and <= 65535 &&
+            options.PublishTimeoutSeconds > 0
+        ),
+        "Invalid RabbitMQ configuration.")
+    .ValidateOnStart();
+
+if (builder.Configuration.GetValue<bool>(
+    "RabbitMQ:Enabled"))
+{
+    builder.Services.AddSingleton<
+        IEventPublisher,
+        RabbitMqEventPublisher>();
+
+    builder.Services.AddHostedService<
+        RabbitMqConsumerService>();
+}
+
+builder.Services.AddSingleton<
+    IRealtimeNotifier,
+    CompositeRealtimeNotifier>();
+
 
 // Global Exception Handling
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
