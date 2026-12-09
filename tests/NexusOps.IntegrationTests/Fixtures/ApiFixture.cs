@@ -17,6 +17,10 @@ public sealed class ApiFixture : IAsyncLifetime
 
     private NexusOpsApiFactory? _factory;
 
+    public NexusOpsApiFactory Factory =>
+    _factory ?? throw new InvalidOperationException(
+        "API fixture has not been initialized.");
+
     public HttpClient Client { get; private set; } = null!;
 
     public async Task InitializeAsync()
