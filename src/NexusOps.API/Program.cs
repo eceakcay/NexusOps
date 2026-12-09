@@ -7,6 +7,9 @@ using NexusOps.API.Communication.Tcp;
 using NexusOps.API.Communication.Grpc;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using NexusOps.API.BackgroundServices;
+using NexusOps.API.Hubs;
+using NexusOps.API.Services;
+using NexusOps.Application.Interfaces.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -61,6 +64,13 @@ builder.Services.AddControllers()
 // OpenAPI
 builder.Services.AddOpenApi();
 builder.Services.AddGrpc();
+
+// SignalR Real-Time Communication
+builder.Services.AddSignalR();
+
+builder.Services.AddSingleton<
+    IRealtimeNotifier,
+    SignalRRealtimeNotifier>();
 
 // Global Exception Handling
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
@@ -143,6 +153,11 @@ if (!app.Environment.IsDevelopment() ||
 app.UseAuthorization();
 
 app.MapControllers();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapHub<NexusOpsHub>("/hubs/nexusops");
+}
 
 if (app.Environment.IsDevelopment() &&
     app.Configuration.GetValue<bool>("Grpc:Enabled"))

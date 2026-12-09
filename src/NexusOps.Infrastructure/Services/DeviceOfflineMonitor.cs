@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using NexusOps.Application.Interfaces.Services;
+using NexusOps.Application.Mappings;
+using NexusOps.Application.Notifications;
 using NexusOps.Domain.Entities;
 using NexusOps.Domain.Enums;
 using NexusOps.Infrastructure.Persistence;
@@ -14,10 +16,14 @@ public sealed class DeviceOfflineMonitor
 
     private readonly NexusOpsDbContext _context;
 
+    private readonly IRealtimeNotifier? _realtimeNotifier;
+
     public DeviceOfflineMonitor(
-        NexusOpsDbContext context)
+        NexusOpsDbContext context,
+        IRealtimeNotifier? realtimeNotifier = null)
     {
         _context = context;
+        _realtimeNotifier = realtimeNotifier;
     }
 
     public async Task<int> MarkOfflineDevicesAsync(
@@ -85,25 +91,49 @@ public sealed class DeviceOfflineMonitor
                         alert.Status != AlertStatus.Resolved,
                     cancellationToken);
 
+            Alert? createdAlert = null;
+
             if (!activeAlertExists)
             {
-                var alert = new Alert(
+                createdAlert = new Alert(
                     deviceId,
                     OfflineAlertMessage,
                     AlertSeverity.Warning);
 
                 await _context.Alerts.AddAsync(
-                    alert,
+                    createdAlert,
                     cancellationToken);
 
                 await _context.SaveChangesAsync(
                     cancellationToken);
             }
 
+            var updatedDevice = await _context.Devices
+                .AsNoTracking()
+                .SingleAsync(
+                    device => device.Id == deviceId,
+                    cancellationToken);
+
             await transaction.CommitAsync(
                 cancellationToken);
 
             offlineCount++;
+
+            if (_realtimeNotifier is not null)
+            {
+                await _realtimeNotifier.PublishAsync(
+                    RealtimeEvents.DeviceStatusChanged,
+                    updatedDevice.ToResponse(),
+                    CancellationToken.None);
+
+                if (createdAlert is not null)
+                {
+                    await _realtimeNotifier.PublishAsync(
+                        RealtimeEvents.AlertCreated,
+                        createdAlert.ToResponse(),
+                        CancellationToken.None);
+                }
+            }
         }
 
         return offlineCount;
