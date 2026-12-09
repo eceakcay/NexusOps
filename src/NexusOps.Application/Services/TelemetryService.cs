@@ -15,16 +15,20 @@ public sealed class TelemetryService : ITelemetryService
     private readonly IDeviceRepository _deviceRepository;
     private readonly ITelemetryRepository _telemetryRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAlertEvaluationService _alertEvaluationService;
 
     public TelemetryService(
         IDeviceRepository deviceRepository,
         ITelemetryRepository telemetryRepository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IAlertEvaluationService alertEvaluationService)
     {
         _deviceRepository = deviceRepository;
         _telemetryRepository = telemetryRepository;
         _unitOfWork = unitOfWork;
+        _alertEvaluationService = alertEvaluationService;
     }
+
 
     public async Task<TelemetryResponse> RecordAsync(
         RecordTelemetryRequest request,
@@ -49,11 +53,15 @@ public sealed class TelemetryService : ITelemetryService
 
         _deviceRepository.Update(device);
 
+        await _alertEvaluationService.EvaluateAsync(
+            telemetry, cancellationToken);
+
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);
 
         return telemetry.ToResponse();
     }
+
 
     public async Task<TelemetryResponse> GetByIdAsync(
         Guid id,
