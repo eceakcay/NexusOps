@@ -6,6 +6,7 @@ using Scalar.AspNetCore;
 using NexusOps.API.Communication.Tcp;
 using NexusOps.API.Communication.Grpc;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using NexusOps.API.BackgroundServices;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -97,6 +98,23 @@ builder.Services
 builder.Services.AddScoped<TcpMessageHandler>();
 
 builder.Services.AddHostedService<TcpServerService>();
+
+// Device Monitoring
+builder.Services
+    .AddOptions<DeviceMonitoringOptions>()
+    .BindConfiguration(
+        DeviceMonitoringOptions.SectionName)
+    .Validate(options =>
+        options.OfflineTimeoutSeconds > 0,
+        "Offline timeout must be greater than zero.")
+    .Validate(options =>
+        options.CheckIntervalSeconds > 0,
+        "Check interval must be greater than zero.")
+    .ValidateOnStart();
+
+builder.Services
+    .AddHostedService<DeviceMonitoringService>();
+
 
 
 var app = builder.Build();
