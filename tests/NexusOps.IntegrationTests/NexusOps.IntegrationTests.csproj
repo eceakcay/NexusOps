@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -23,6 +24,7 @@
     <ProjectReference Include="..\..\src\NexusOps.Domain\NexusOps.Domain.csproj" />
     <ProjectReference Include="..\..\src\NexusOps.Application\NexusOps.Application.csproj" />
     <ProjectReference Include="..\..\src\NexusOps.Infrastructure\NexusOps.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\NexusOps.API\NexusOps.API.csproj" />
   </ItemGroup>
 
 </Project>

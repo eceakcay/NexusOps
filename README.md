@@ -1,0 +1,302 @@
+# NexusOps
+
+NexusOps, IoT cihazlarını yönetmek, telemetri verilerini toplamak ve alarm (alert) üretmek için geliştirilmiş bir **.NET 11** backend platformudur. Cihazlar sisteme üç farklı protokol üzerinden bağlanabilir:
+
+- **REST API** (HTTP/JSON)
+- **TCP Socket** (satır tabanlı JSON protokolü)
+- **gRPC** (unary ve client streaming)
+
+Proje, Clean Architecture prensiplerine göre katmanlara ayrılmıştır ve verileri **PostgreSQL** üzerinde **Entity Framework Core** ile saklar.
+
+---
+
+## İçindekiler
+
+- [Mimari](#mimari)
+- [Teknolojiler](#teknolojiler)
+- [Proje Yapısı](#proje-yapısı)
+- [Kurulum](#kurulum)
+- [Çalıştırma](#çalıştırma)
+- [Cihaz Simülatörü](#cihaz-simülatörü)
+- [REST API Uç Noktaları](#rest-api-uç-noktaları)
+- [TCP Protokolü](#tcp-protokolü)
+- [gRPC Servisi](#grpc-servisi)
+- [Domain Modeli](#domain-modeli)
+- [Testler](#testler)
+
+---
+
+## Mimari
+
+```
+┌─────────────────────────────┐      ┌──────────────────────────┐
+│      NexusOps.Simulator     │      │    Harici cihazlar /     │
+│  (REST / TCP / gRPC modu)   │      │       istemciler         │
+└──────────────┬──────────────┘      └────────────┬─────────────┘
+               │  HTTP :5104 · TCP :9000 · gRPC :5105          │
+               ▼                                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│ NexusOps.API          Controllers · TCP Server · gRPC Service    │
+├─────────────────────────────────────────────────────────────────┤
+│ NexusOps.Application  Services · DTOs · Mappings · Interfaces    │
+├─────────────────────────────────────────────────────────────────┤
+│ NexusOps.Domain       Entities · Enums · Domain Exceptions       │
+├─────────────────────────────────────────────────────────────────┤
+│ NexusOps.Infrastructure  EF Core DbContext · Repositories · UoW  │
+└──────────────────────────────┬──────────────────────────────────┘
+                               ▼
+                        PostgreSQL 17
+```
+
+| Katman | Sorumluluk |
+|---|---|
+| **Domain** | Entity'ler (`Device`, `Telemetry`, `Alert`), enum'lar ve iş kuralları. Hiçbir dış bağımlılığı yoktur. |
+| **Application** | İş servisleri, DTO'lar, mapper'lar, repository ve Unit of Work arayüzleri. |
+| **Infrastructure** | EF Core `DbContext`, entity konfigürasyonları, migration'lar ve repository implementasyonları. |
+| **API** | REST controller'ları, TCP sunucusu, gRPC servisi, global hata yönetimi (ProblemDetails). |
+| **Simulator** | Birden fazla sanal cihazı simüle eden ve API'ye telemetri gönderen konsol uygulaması. |
+
+---
+
+## Teknolojiler
+
+- .NET 11 / ASP.NET Core
+- Entity Framework Core 11 + Npgsql (PostgreSQL)
+- gRPC (`Grpc.AspNetCore`, `Grpc.Net.Client`, Protocol Buffers)
+- OpenAPI + [Scalar](https://scalar.com) API dokümantasyonu
+- Docker Compose (PostgreSQL)
+- xUnit, Moq, Testcontainers (PostgreSQL), `Microsoft.AspNetCore.Mvc.Testing`
+
+---
+
+## Proje Yapısı
+
+```
+NexusOps/
+├── protos/
+│   └── nexusops.proto              # gRPC sözleşmesi (DeviceGateway)
+├── src/
+│   ├── NexusOps.API/               # Web API, TCP sunucusu, gRPC servisi
+│   ├── NexusOps.Application/       # Servisler, DTO'lar, arayüzler
+│   ├── NexusOps.Domain/            # Entity'ler ve enum'lar
+│   ├── NexusOps.Infrastructure/    # EF Core, repository'ler, migration'lar
+│   └── NexusOps.Simulator/         # Cihaz simülatörü (konsol uygulaması)
+├── tests/
+│   ├── NexusOps.UnitTests/         # Entity ve servis birim testleri
+│   └── NexusOps.IntegrationTests/  # API, repository ve persistence testleri
+├── docker-compose.yml
+├── dotnet-tools.json               # dotnet-ef yerel aracı
+├── .env.example
+└── NexusOps.slnx
+```
+
+---
+
+## Kurulum
+
+### Gereksinimler
+
+- [.NET 11 SDK](https://dotnet.microsoft.com/download)
+- [Docker](https://www.docker.com/) (PostgreSQL ve entegrasyon testleri için)
+
+### 1. Ortam değişkenleri
+
+```bash
+cp .env.example .env
+```
+
+`.env` dosyasındaki `POSTGRES_PASSWORD` değerini kendi şifrenizle değiştirin.
+
+### 2. PostgreSQL'i başlatın
+
+```bash
+docker compose up -d
+```
+
+Veritabanı yalnızca `127.0.0.1:5432` üzerinden erişilebilir.
+
+### 3. Bağlantı dizesini ayarlayın
+
+Bağlantı dizesi kaynak kodda tutulmaz; API projesi için **User Secrets** kullanılır:
+
+```bash
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=nexusops;Username=postgres;Password=<şifreniz>" --project src/NexusOps.API
+```
+
+### 4. Migration'ları uygulayın
+
+```bash
+dotnet tool restore
+```
+
+```bash
+dotnet ef database update --project src/NexusOps.Infrastructure --startup-project src/NexusOps.API
+```
+
+---
+
+## Çalıştırma
+
+```bash
+dotnet run --project src/NexusOps.API
+```
+
+API varsayılan olarak `http://localhost:5104` adresinde çalışır. Development ortamında:
+
+- OpenAPI dokümanı: `http://localhost:5104/openapi/v1.json`
+- Scalar arayüzü: `http://localhost:5104/scalar`
+
+### TCP ve gRPC'yi etkinleştirme
+
+TCP sunucusu ve gRPC servisi varsayılan olarak **kapalıdır**. `appsettings.json` içinden ya da ortam değişkenleriyle açılabilir:
+
+```bash
+TcpServer__Enabled=true Grpc__Enabled=true dotnet run --project src/NexusOps.API
+```
+
+| Ayar | Varsayılan | Açıklama |
+|---|---|---|
+| `TcpServer:Enabled` | `false` | TCP sunucusunu başlatır |
+| `TcpServer:Host` | `127.0.0.1` | Dinlenecek IP adresi |
+| `TcpServer:Port` | `9000` | TCP portu |
+| `TcpServer:MaxConnections` | `50` | Eşzamanlı maksimum bağlantı |
+| `TcpServer:MaxMessageBytes` | `4096` | Tek mesaj için maksimum boyut |
+| `TcpServer:IdleTimeoutSeconds` | `60` | Boşta kalan bağlantının kapatılma süresi |
+| `Grpc:Enabled` | `false` | gRPC servisini açar (yalnızca Development) |
+
+gRPC açık olduğunda Kestrel iki port dinler: **5104** (HTTP/1.1 – REST) ve **5105** (HTTP/2 – gRPC).
+
+---
+
+## Cihaz Simülatörü
+
+Simülatör; sıcaklık, basınç, enerji, nem ve hareket sensörlerini taklit ederek periyodik olarak telemetri üretir. Önce API'nin çalışıyor olması gerekir.
+
+```bash
+# REST modu (varsayılan, 5 saniyede bir)
+dotnet run --project src/NexusOps.Simulator
+```
+
+```bash
+# TCP modu (TcpServer:Enabled=true gerekir)
+dotnet run --project src/NexusOps.Simulator -- --tcp
+```
+
+```bash
+# gRPC modu (Grpc:Enabled=true gerekir)
+dotnet run --project src/NexusOps.Simulator -- --grpc
+```
+
+Durdurmak için `Ctrl+C`.
+
+---
+
+## REST API Uç Noktaları
+
+### Cihazlar — `/api/devices`
+
+| Metot | Yol | Açıklama |
+|---|---|---|
+| `GET` | `/api/devices` | Tüm cihazları listeler |
+| `GET` | `/api/devices/{id}` | Cihaz detayı |
+| `POST` | `/api/devices` | Yeni cihaz kaydeder |
+| `PUT` | `/api/devices/{id}` | Cihaz bilgilerini günceller |
+| `PATCH` | `/api/devices/{id}/status` | Cihaz durumunu değiştirir |
+| `POST` | `/api/devices/{id}/heartbeat` | Heartbeat gönderir |
+| `DELETE` | `/api/devices/{id}` | Cihazı siler |
+
+### Telemetri — `/api/telemetry`
+
+| Metot | Yol | Açıklama |
+|---|---|---|
+| `POST` | `/api/telemetry` | Telemetri kaydı oluşturur |
+| `GET` | `/api/telemetry/{id}` | Telemetri detayı |
+| `GET` | `/api/telemetry/device/{deviceId}` | Cihazın tüm telemetrisi |
+| `GET` | `/api/telemetry/device/{deviceId}/latest?metricType=` | Belirli metrik için son değer |
+| `GET` | `/api/telemetry/device/{deviceId}/range?startDate=&endDate=` | Tarih aralığındaki kayıtlar |
+
+### Alarmlar — `/api/alerts`
+
+| Metot | Yol | Açıklama |
+|---|---|---|
+| `POST` | `/api/alerts` | Alarm oluşturur |
+| `GET` | `/api/alerts/{id}` | Alarm detayı |
+| `GET` | `/api/alerts/device/{deviceId}` | Cihaza ait alarmlar |
+| `GET` | `/api/alerts/status?status=` | Duruma göre filtreler |
+| `GET` | `/api/alerts/severity?severity=` | Önem derecesine göre filtreler |
+| `PATCH` | `/api/alerts/{id}/acknowledge` | Alarmı onaylar |
+| `PATCH` | `/api/alerts/{id}/resolve` | Alarmı çözümler |
+
+### Örnek istekler
+
+```bash
+curl -X POST http://localhost:5104/api/devices \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Sensor-01","type":1,"location":"Depo A"}'
+```
+
+```bash
+curl -X POST http://localhost:5104/api/telemetry \
+  -H "Content-Type: application/json" \
+  -d '{"deviceId":"<cihaz-id>","metricType":1,"value":23.5,"timestamp":"2026-12-09T10:00:00Z"}'
+```
+
+Hatalar [RFC 7807](https://www.rfc-editor.org/rfc/rfc7807) uyumlu `application/problem+json` formatında, `traceId` alanıyla döner. Hazır istek örnekleri için [NexusOps.API.http](src/NexusOps.API/NexusOps.API.http) dosyasına bakabilirsiniz.
+
+---
+
+## TCP Protokolü
+
+TCP sunucusu JSON tabanlı bir mesaj protokolü kullanır. Bağlantı kurulduktan sonra istemci `PING` göndererek `PONG` yanıtı ile el sıkışmayı doğrular. Ardından her istek şu yapıdadır:
+
+```json
+{ "type": "<mesaj-tipi>", "payload": { ... } }
+```
+
+| `type` | Açıklama |
+|---|---|
+| `register` | Yeni cihaz kaydı (`name`, `type`, `location`) |
+| `heartbeat` | Cihaz heartbeat'i (`deviceId`) |
+| `telemetry` | Telemetri gönderimi (`deviceId`, `metricType`, `value`, `timestamp`) |
+
+Sunucu, bağlantı sayısı, mesaj boyutu ve boşta kalma süresi için yapılandırılabilir sınırlar uygular.
+
+---
+
+## gRPC Servisi
+
+Sözleşme: [protos/nexusops.proto](protos/nexusops.proto) — `nexusops.v1.DeviceGateway`
+
+| RPC | Tür | Açıklama |
+|---|---|---|
+| `RegisterDevice` | Unary | Cihaz kaydı |
+| `Heartbeat` | Unary | Cihaz heartbeat'i |
+| `SendTelemetry` | Unary | Tek telemetri kaydı |
+| `StreamTelemetry` | Client streaming | Toplu telemetri akışı; kabul/red sayılarını döner |
+
+---
+
+## Domain Modeli
+
+**Entity'ler:** `Device`, `Telemetry`, `Alert`
+
+| Enum | Değerler |
+|---|---|
+| `DeviceType` | `TemperatureSensor (1)`, `PressureSensor (2)`, `EnergyMeter (3)`, `HumiditySensor (4)`, `MotionSensor (5)` |
+| `DeviceStatus` | `Offline (0)`, `Online (1)`, `Maintenance (2)`, `Error (3)` |
+| `MetricType` | `Temperature (1)`, `Pressure (2)`, `Energy (3)`, `Humidity (4)`, `Motion (5)` |
+| `AlertSeverity` | `Info (1)`, `Warning (2)`, `Error (3)`, `Critical (4)` |
+| `AlertStatus` | `Open (0)`, `Acknowledged (1)`, `Resolved (2)` |
+
+**Alarm yaşam döngüsü:** `Open → Acknowledged → Resolved`
+
+---
+
+## Testler
+
+```bash
+dotnet test
+```
+
+- **NexusOps.UnitTests** — Entity iş kuralları ve servis katmanı (xUnit + Moq).
+- **NexusOps.IntegrationTests** — API uç noktaları, repository'ler, Unit of Work ve referans bütünlüğü. **Testcontainers** ile gerçek bir PostgreSQL konteyneri başlatır; bu yüzden Docker'ın çalışıyor olması gerekir.

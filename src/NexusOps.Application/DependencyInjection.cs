@@ -15,6 +15,10 @@ public static class DependencyInjection
 
         services.AddScoped<IAlertService, AlertService>();
 
+        services.AddScoped<
+            IAlertEvaluationService,
+            AlertEvaluationService>();
+
         return services;
     }
 }

@@ -7,6 +7,7 @@ using NexusOps.Application.Services;
 using NexusOps.Domain.Entities;
 using NexusOps.Domain.Enums;
 using NexusOps.Domain.Exceptions;
+using NexusOps.Application.Interfaces.Services;
 using Xunit;
 
 namespace NexusOps.UnitTests.Services;
@@ -16,6 +17,7 @@ public class TelemetryServiceTests
     private readonly Mock<IDeviceRepository> _deviceRepositoryMock;
     private readonly Mock<ITelemetryRepository> _telemetryRepositoryMock;
     private readonly Mock<IUnitOfWork> _unitOfWorkMock;
+    private readonly Mock<IAlertEvaluationService> _alertEvaluationServiceMock;
 
     private readonly TelemetryService _service;
 
@@ -25,11 +27,22 @@ public class TelemetryServiceTests
         _telemetryRepositoryMock = new Mock<ITelemetryRepository>();
         _unitOfWorkMock = new Mock<IUnitOfWork>();
 
+        _alertEvaluationServiceMock =
+            new Mock<IAlertEvaluationService>();
+
+        _alertEvaluationServiceMock
+            .Setup(s => s.EvaluateAsync(
+                It.IsAny<Telemetry>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
         _service = new TelemetryService(
             _deviceRepositoryMock.Object,
             _telemetryRepositoryMock.Object,
-            _unitOfWorkMock.Object);
+            _unitOfWorkMock.Object,
+            _alertEvaluationServiceMock.Object);
     }
+
 
     [Fact]
     public async Task RecordAsync_WithValidRequest_ShouldRecordTelemetry()
@@ -72,6 +85,17 @@ public class TelemetryServiceTests
         _deviceRepositoryMock.Verify(
             r => r.Update(device),
             Times.Once());
+
+        _alertEvaluationServiceMock.Verify(
+    s => s.EvaluateAsync(
+        It.Is<Telemetry>(t =>
+            t.Id == result.Id &&
+            t.DeviceId == request.DeviceId &&
+            t.MetricType == request.MetricType &&
+            t.Value == request.Value),
+        It.IsAny<CancellationToken>()),
+    Times.Once());
+
 
         VerifySaveChanges(Times.Once());
     }
@@ -438,6 +462,12 @@ public class TelemetryServiceTests
             u => u.SaveChangesAsync(
                 cancellationToken),
             Times.Once());
+
+        _alertEvaluationServiceMock.Verify(
+s => s.EvaluateAsync(
+    It.IsAny<Telemetry>(),
+    cancellationToken),
+Times.Once());
     }
 
     private void SetupDevice(Device device)
@@ -478,8 +508,15 @@ public class TelemetryServiceTests
             r => r.Update(It.IsAny<Device>()),
             Times.Never());
 
+        _alertEvaluationServiceMock.Verify(
+            s => s.EvaluateAsync(
+                It.IsAny<Telemetry>(),
+                It.IsAny<CancellationToken>()),
+            Times.Never());
+
         VerifySaveChanges(Times.Never());
     }
+
 
     private void VerifyNoDateRangeQuery()
     {
