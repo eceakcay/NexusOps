@@ -6,7 +6,12 @@ NexusOps, IoT cihazlarını yönetmek, telemetri verilerini toplamak ve alarm (a
 - **TCP Socket** (satır tabanlı JSON protokolü)
 - **gRPC** (unary ve client streaming)
 
-Proje, Clean Architecture prensiplerine göre katmanlara ayrılmıştır ve verileri **PostgreSQL** üzerinde **Entity Framework Core** ile saklar.
+Proje, Clean Architecture prensiplerine göre katmanlara ayrılmıştır ve verileri **PostgreSQL** üzerinde **Entity Framework Core** ile saklar. Bunlara ek olarak:
+
+- **Otomatik alarm üretimi** — eşik değerini aşan telemetri için kural tabanlı alarm
+- **Cihaz çevrimdışı tespiti** — belirli süre sinyal göndermeyen cihazlar arka plan servisiyle `Offline` işaretlenir
+- **SignalR ile gerçek zamanlı olaylar** — telemetri, cihaz durumu ve alarm değişiklikleri anlık yayınlanır
+- **Redis önbellekleme** — son telemetri sorguları için cache-aside stratejisi
 
 ---
 
@@ -21,6 +26,10 @@ Proje, Clean Architecture prensiplerine göre katmanlara ayrılmıştır ve veri
 - [REST API Uç Noktaları](#rest-api-uç-noktaları)
 - [TCP Protokolü](#tcp-protokolü)
 - [gRPC Servisi](#grpc-servisi)
+- [Otomatik Alarm Kuralları](#otomatik-alarm-kuralları)
+- [Cihaz Çevrimdışı Tespiti](#cihaz-çevrimdışı-tespiti)
+- [Gerçek Zamanlı Olaylar (SignalR)](#gerçek-zamanlı-olaylar-signalr)
+- [Redis Önbellekleme](#redis-önbellekleme)
 - [Domain Modeli](#domain-modeli)
 - [Testler](#testler)
 
@@ -31,30 +40,34 @@ Proje, Clean Architecture prensiplerine göre katmanlara ayrılmıştır ve veri
 ```
 ┌─────────────────────────────┐      ┌──────────────────────────┐
 │      NexusOps.Simulator     │      │    Harici cihazlar /     │
-│  (REST / TCP / gRPC modu)   │      │       istemciler         │
+│(REST / TCP / gRPC / SignalR)│      │       istemciler         │
 └──────────────┬──────────────┘      └────────────┬─────────────┘
-               │  HTTP :5104 · TCP :9000 · gRPC :5105          │
-               ▼                                                ▼
+               │                                  │
+               │  HTTP :5104 · TCP :9000          │
+               │  gRPC :5105 · /hubs/nexusops     │
+               ▼                                  ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│ NexusOps.API          Controllers · TCP Server · gRPC Service    │
+│ NexusOps.API     Controllers · TCP Server · gRPC Service        │
+│                  SignalR Hub · Device Monitoring Service        │
 ├─────────────────────────────────────────────────────────────────┤
-│ NexusOps.Application  Services · DTOs · Mappings · Interfaces    │
+│ NexusOps.Application  Services · DTOs · Mappings · Alert Rules  │
 ├─────────────────────────────────────────────────────────────────┤
-│ NexusOps.Domain       Entities · Enums · Domain Exceptions       │
+│ NexusOps.Domain       Entities · Enums · Domain Exceptions      │
 ├─────────────────────────────────────────────────────────────────┤
-│ NexusOps.Infrastructure  EF Core DbContext · Repositories · UoW  │
-└──────────────────────────────┬──────────────────────────────────┘
-                               ▼
-                        PostgreSQL 17
+│ NexusOps.Infrastructure  EF Core · Repositories · UoW · Redis   │
+│                          Device Offline Monitor                 │
+└───────────────┬─────────────────────────────────┬───────────────┘
+                ▼                                 ▼
+         PostgreSQL 17                        Redis 7.4
 ```
 
 | Katman | Sorumluluk |
 |---|---|
 | **Domain** | Entity'ler (`Device`, `Telemetry`, `Alert`), enum'lar ve iş kuralları. Hiçbir dış bağımlılığı yoktur. |
-| **Application** | İş servisleri, DTO'lar, mapper'lar, repository ve Unit of Work arayüzleri. |
-| **Infrastructure** | EF Core `DbContext`, entity konfigürasyonları, migration'lar ve repository implementasyonları. |
-| **API** | REST controller'ları, TCP sunucusu, gRPC servisi, global hata yönetimi (ProblemDetails). |
-| **Simulator** | Birden fazla sanal cihazı simüle eden ve API'ye telemetri gönderen konsol uygulaması. |
+| **Application** | İş servisleri, DTO'lar, mapper'lar, alarm kuralları, cache anahtarları; repository, Unit of Work, cache ve gerçek zamanlı bildirim arayüzleri. |
+| **Infrastructure** | EF Core `DbContext`, entity konfigürasyonları, migration'lar, repository'ler, Unit of Work (kayıt sonrası olay yayını), Redis cache servisi ve çevrimdışı cihaz izleyici. |
+| **API** | REST controller'ları, TCP sunucusu, gRPC servisi, SignalR hub'ı, cihaz izleme arka plan servisi, global hata yönetimi (ProblemDetails). |
+| **Simulator** | Birden fazla sanal cihazı simüle eden, API'ye telemetri gönderen ve SignalR olaylarını dinleyebilen konsol uygulaması. |
 
 ---
 
@@ -63,9 +76,11 @@ Proje, Clean Architecture prensiplerine göre katmanlara ayrılmıştır ve veri
 - .NET 11 / ASP.NET Core
 - Entity Framework Core 11 + Npgsql (PostgreSQL)
 - gRPC (`Grpc.AspNetCore`, `Grpc.Net.Client`, Protocol Buffers)
+- ASP.NET Core SignalR (sunucu + `Microsoft.AspNetCore.SignalR.Client`)
+- Redis (`Microsoft.Extensions.Caching.StackExchangeRedis`)
 - OpenAPI + [Scalar](https://scalar.com) API dokümantasyonu
-- Docker Compose (PostgreSQL)
-- xUnit, Moq, Testcontainers (PostgreSQL), `Microsoft.AspNetCore.Mvc.Testing`
+- Docker Compose (PostgreSQL 17, Redis 7.4)
+- xUnit, Moq, Testcontainers (PostgreSQL, Redis), `Microsoft.AspNetCore.Mvc.Testing`
 
 ---
 
@@ -76,15 +91,15 @@ NexusOps/
 ├── protos/
 │   └── nexusops.proto              # gRPC sözleşmesi (DeviceGateway)
 ├── src/
-│   ├── NexusOps.API/               # Web API, TCP sunucusu, gRPC servisi
-│   ├── NexusOps.Application/       # Servisler, DTO'lar, arayüzler
+│   ├── NexusOps.API/               # Web API, TCP, gRPC, SignalR hub, arka plan servisleri
+│   ├── NexusOps.Application/       # Servisler, DTO'lar, alarm kuralları, arayüzler
 │   ├── NexusOps.Domain/            # Entity'ler ve enum'lar
-│   ├── NexusOps.Infrastructure/    # EF Core, repository'ler, migration'lar
-│   └── NexusOps.Simulator/         # Cihaz simülatörü (konsol uygulaması)
+│   ├── NexusOps.Infrastructure/    # EF Core, repository'ler, migration'lar, Redis cache
+│   └── NexusOps.Simulator/         # Cihaz simülatörü ve SignalR dinleyicisi
 ├── tests/
-│   ├── NexusOps.UnitTests/         # Entity ve servis birim testleri
-│   └── NexusOps.IntegrationTests/  # API, repository ve persistence testleri
-├── docker-compose.yml
+│   ├── NexusOps.UnitTests/         # Entity, servis, alarm kuralı ve cache birim testleri
+│   └── NexusOps.IntegrationTests/  # API, repository, persistence, SignalR, Redis testleri
+├── docker-compose.yml              # PostgreSQL + Redis
 ├── dotnet-tools.json               # dotnet-ef yerel aracı
 ├── .env.example
 └── NexusOps.slnx
@@ -97,7 +112,7 @@ NexusOps/
 ### Gereksinimler
 
 - [.NET 11 SDK](https://dotnet.microsoft.com/download)
-- [Docker](https://www.docker.com/) (PostgreSQL ve entegrasyon testleri için)
+- [Docker](https://www.docker.com/) (PostgreSQL, Redis ve entegrasyon testleri için)
 
 ### 1. Ortam değişkenleri
 
@@ -107,13 +122,18 @@ cp .env.example .env
 
 `.env` dosyasındaki `POSTGRES_PASSWORD` değerini kendi şifrenizle değiştirin.
 
-### 2. PostgreSQL'i başlatın
+### 2. PostgreSQL ve Redis'i başlatın
 
 ```bash
 docker compose up -d
 ```
 
-Veritabanı yalnızca `127.0.0.1:5432` üzerinden erişilebilir.
+| Servis | Adres | Not |
+|---|---|---|
+| PostgreSQL 17 | `127.0.0.1:5432` | Veriler `postgres_data` volume'ünde kalıcıdır |
+| Redis 7.4 | `127.0.0.1:6379` | Yalnızca önbellek: kalıcılık kapalı, 128 MB, `allkeys-lru` |
+
+Her iki servis de yalnızca localhost üzerinden erişilebilir.
 
 ### 3. Bağlantı dizesini ayarlayın
 
@@ -146,12 +166,14 @@ API varsayılan olarak `http://localhost:5104` adresinde çalışır. Developmen
 - OpenAPI dokümanı: `http://localhost:5104/openapi/v1.json`
 - Scalar arayüzü: `http://localhost:5104/scalar`
 
-### TCP ve gRPC'yi etkinleştirme
+- SignalR hub'ı: `http://localhost:5104/hubs/nexusops`
 
-TCP sunucusu ve gRPC servisi varsayılan olarak **kapalıdır**. `appsettings.json` içinden ya da ortam değişkenleriyle açılabilir:
+### Opsiyonel özellikleri etkinleştirme
+
+TCP sunucusu, gRPC servisi, cihaz izleme ve Redis önbelleği varsayılan olarak **kapalıdır**. `appsettings.json` içinden ya da ortam değişkenleriyle açılabilir:
 
 ```bash
-TcpServer__Enabled=true Grpc__Enabled=true dotnet run --project src/NexusOps.API
+TcpServer__Enabled=true Grpc__Enabled=true DeviceMonitoring__Enabled=true Redis__Enabled=true dotnet run --project src/NexusOps.API
 ```
 
 | Ayar | Varsayılan | Açıklama |
@@ -163,8 +185,14 @@ TcpServer__Enabled=true Grpc__Enabled=true dotnet run --project src/NexusOps.API
 | `TcpServer:MaxMessageBytes` | `4096` | Tek mesaj için maksimum boyut |
 | `TcpServer:IdleTimeoutSeconds` | `60` | Boşta kalan bağlantının kapatılma süresi |
 | `Grpc:Enabled` | `false` | gRPC servisini açar (yalnızca Development) |
+| `DeviceMonitoring:Enabled` | `false` | Çevrimdışı cihaz tespitini başlatır |
+| `DeviceMonitoring:OfflineTimeoutSeconds` | `60` | Bu süre boyunca sinyal gelmeyen cihaz `Offline` sayılır |
+| `DeviceMonitoring:CheckIntervalSeconds` | `10` | Kontrol periyodu |
+| `Redis:Enabled` | `false` | Redis önbelleğini etkinleştirir |
+| `Redis:Configuration` | `127.0.0.1:6379,abortConnect=false,...` | StackExchange.Redis bağlantı dizesi (2 sn timeout) |
+| `Redis:InstanceName` | `nexusops:` | Tüm anahtarlara eklenen önek |
 
-gRPC açık olduğunda Kestrel iki port dinler: **5104** (HTTP/1.1 – REST) ve **5105** (HTTP/2 – gRPC).
+gRPC açık olduğunda Kestrel iki port dinler: **5104** (HTTP/1.1 – REST, SignalR) ve **5105** (HTTP/2 – gRPC). SignalR hub'ı ve gRPC servisi yalnızca Development ortamında map edilir.
 
 ---
 
@@ -186,6 +214,13 @@ dotnet run --project src/NexusOps.Simulator -- --tcp
 # gRPC modu (Grpc:Enabled=true gerekir)
 dotnet run --project src/NexusOps.Simulator -- --grpc
 ```
+
+```bash
+# SignalR dinleyici modu: gerçek zamanlı olayları konsola yazar
+dotnet run --project src/NexusOps.Simulator -- --signalr
+```
+
+SignalR dinleyicisini ayrı bir terminalde, telemetri gönderen bir simülatörle birlikte çalıştırarak olay akışını canlı izleyebilirsiniz. Bağlantı koptuğunda otomatik olarak yeniden bağlanır.
 
 Durdurmak için `Ctrl+C`.
 
@@ -209,10 +244,10 @@ Durdurmak için `Ctrl+C`.
 
 | Metot | Yol | Açıklama |
 |---|---|---|
-| `POST` | `/api/telemetry` | Telemetri kaydı oluşturur |
+| `POST` | `/api/telemetry` | Telemetri kaydı oluşturur; alarm kurallarını değerlendirir |
 | `GET` | `/api/telemetry/{id}` | Telemetri detayı |
 | `GET` | `/api/telemetry/device/{deviceId}` | Cihazın tüm telemetrisi |
-| `GET` | `/api/telemetry/device/{deviceId}/latest?metricType=` | Belirli metrik için son değer |
+| `GET` | `/api/telemetry/device/{deviceId}/latest?metricType=` | Belirli metrik için son değer (Redis açıksa önbellekten) |
 | `GET` | `/api/telemetry/device/{deviceId}/range?startDate=&endDate=` | Tarih aralığındaki kayıtlar |
 
 ### Alarmlar — `/api/alerts`
@@ -276,6 +311,72 @@ Sözleşme: [protos/nexusops.proto](protos/nexusops.proto) — `nexusops.v1.Devi
 
 ---
 
+## Otomatik Alarm Kuralları
+
+Her telemetri kaydında (REST, TCP veya gRPC fark etmeksizin) `AlertEvaluationService` değeri varsayılan kurallarla karşılaştırır. Değer eşiği **aştığında** (`value > threshold`) otomatik bir alarm oluşturulur; alarm, telemetri ile aynı transaction içinde kaydedilir.
+
+| Kod | Metrik | Eşik | Önem |
+|---|---|---|---|
+| `HIGH_TEMPERATURE` | `Temperature` | > 80 °C | `Critical` |
+| `HIGH_PRESSURE` | `Pressure` | > 9 bar | `Warning` |
+| `HIGH_HUMIDITY` | `Humidity` | > 75 % | `Warning` |
+
+Otomatik alarm mesajları `[AUTO:<KOD>] ...` önekiyle üretilir. Aynı cihaz için aynı kurala ait **çözülmemiş** (`Open` veya `Acknowledged`) bir alarm varsa yenisi oluşturulmaz; alarm `Resolved` olduktan sonra tekrar ihlal olursa yeni alarm açılır. Kurallar [DefaultAlertRules.cs](src/NexusOps.Application/Rules/DefaultAlertRules.cs) içinde tanımlıdır.
+
+---
+
+## Cihaz Çevrimdışı Tespiti
+
+`DeviceMonitoring:Enabled=true` olduğunda `DeviceMonitoringService` (BackgroundService) her `CheckIntervalSeconds` saniyede bir çalışır ve `LastSeenAt` değeri `OfflineTimeoutSeconds`'tan eski olan `Online` cihazları bulur. Her cihaz için ayrı bir transaction içinde:
+
+1. Cihaz durumu `Offline` yapılır (koşullu `ExecuteUpdate` ile, eşzamanlı heartbeat'lerle yarışa karşı güvenli).
+2. Çözülmemiş bir tane yoksa `[AUTO:DEVICE_OFFLINE] Device communication lost.` mesajlı `Warning` alarmı oluşturulur.
+3. Commit sonrasında `DeviceStatusChanged` ve (varsa) `AlertCreated` SignalR olayları yayınlanır.
+
+Cihaz yeniden heartbeat veya telemetri gönderdiğinde tekrar `Online` olur.
+
+---
+
+## Gerçek Zamanlı Olaylar (SignalR)
+
+Hub adresi: `/hubs/nexusops` (Development). Olaylar, veritabanı işlemi **başarıyla commit edildikten sonra** Unit of Work tarafından tüm bağlı istemcilere yayınlanır; yayın hatası kayıt işlemini etkilemez.
+
+| Olay | Payload | Tetikleyen |
+|---|---|---|
+| `TelemetryReceived` | `TelemetryResponse` | Yeni telemetri kaydı |
+| `DeviceStatusChanged` | `DeviceResponse` | Cihaz durum değişikliği (manuel, heartbeat, çevrimdışı tespiti) |
+| `AlertCreated` | `AlertResponse` | Manuel veya otomatik alarm oluşturulması |
+| `AlertAcknowledged` | `AlertResponse` | Alarm onaylanması |
+| `AlertResolved` | `AlertResponse` | Alarm çözülmesi |
+
+JavaScript istemci örneği:
+
+```js
+const connection = new signalR.HubConnectionBuilder()
+  .withUrl("http://localhost:5104/hubs/nexusops")
+  .withAutomaticReconnect()
+  .build();
+
+connection.on("AlertCreated", alert => console.log(alert));
+await connection.start();
+```
+
+---
+
+## Redis Önbellekleme
+
+`Redis:Enabled=true` olduğunda "son telemetri" sorgusu (`GET /api/telemetry/device/{deviceId}/latest`) **cache-aside** stratejisiyle önbelleklenir:
+
+- **Anahtar:** `nexusops:telemetry:latest:{deviceId}:{metricType}`
+- **TTL:** 30 saniye (mutlak)
+- **Okuma:** Önce cache; yoksa veritabanından okunup cache'e yazılır.
+- **Geçersiz kılma:** Aynı cihaz/metrik için yeni telemetri kaydedildiğinde ilgili anahtar silinir.
+- **Dayanıklılık:** Redis'e erişilemezse hata loglanır ve istek doğrudan veritabanından karşılanır; uygulama çalışmaya devam eder.
+
+`HIT` / `MISS` / `SET` / `INVALIDATED` logları `NexusOps.Infrastructure.Caching` kategorisinde `Debug` seviyesinde görülebilir.
+
+---
+
 ## Domain Modeli
 
 **Entity'ler:** `Device`, `Telemetry`, `Alert`
@@ -298,5 +399,5 @@ Sözleşme: [protos/nexusops.proto](protos/nexusops.proto) — `nexusops.v1.Devi
 dotnet test
 ```
 
-- **NexusOps.UnitTests** — Entity iş kuralları ve servis katmanı (xUnit + Moq).
-- **NexusOps.IntegrationTests** — API uç noktaları, repository'ler, Unit of Work ve referans bütünlüğü. **Testcontainers** ile gerçek bir PostgreSQL konteyneri başlatır; bu yüzden Docker'ın çalışıyor olması gerekir.
+- **NexusOps.UnitTests** — Entity iş kuralları, servis katmanı, otomatik alarm değerlendirmesi ve telemetri önbellekleme davranışı (xUnit + Moq).
+- **NexusOps.IntegrationTests** — API uç noktaları, repository'ler, Unit of Work, referans bütünlüğü, çevrimdışı cihaz tespiti, SignalR olay iletimi ve Redis cache servisi. **Testcontainers** ile gerçek PostgreSQL ve Redis konteynerleri başlatır; bu yüzden Docker'ın çalışıyor olması gerekir.

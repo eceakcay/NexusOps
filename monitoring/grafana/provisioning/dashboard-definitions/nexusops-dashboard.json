@@ -1,0 +1,309 @@
+{
+    "uid": "nexusops-monitoring",
+    "title": "NexusOps | System Monitoring",
+    "description": "NexusOps API observability dashboard",
+    "tags": [
+        "nexusops",
+        "dotnet",
+        "iot",
+        "monitoring"
+    ],
+    "schemaVersion": 41,
+    "version": 1,
+    "editable": false,
+    "timezone": "browser",
+    "refresh": "5s",
+    "time": {
+        "from": "now-15m",
+        "to": "now"
+    },
+    "panels": [
+        {
+            "id": 1,
+            "title": "API Status",
+            "type": "stat",
+            "gridPos": {
+                "x": 0,
+                "y": 0,
+                "w": 6,
+                "h": 5
+            },
+            "datasource": {
+                "type": "prometheus",
+                "uid": "nexusops-prometheus"
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "up{job=\"nexusops-api\"}"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "mappings": [
+                        {
+                            "type": "value",
+                            "options": {
+                                "0": {
+                                    "text": "OFFLINE",
+                                    "color": "red"
+                                },
+                                "1": {
+                                    "text": "ONLINE",
+                                    "color": "green"
+                                }
+                            }
+                        }
+                    ]
+                }
+            },
+            "options": {
+                "colorMode": "background",
+                "graphMode": "none",
+                "reduceOptions": {
+                    "calcs": [
+                        "lastNotNull"
+                    ]
+                }
+            }
+        },
+        {
+            "id": 2,
+            "title": "HTTP Requests / Second",
+            "type": "stat",
+            "gridPos": {
+                "x": 6,
+                "y": 0,
+                "w": 6,
+                "h": 5
+            },
+            "datasource": {
+                "type": "prometheus",
+                "uid": "nexusops-prometheus"
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "sum(rate(http_server_request_duration_seconds_count{job=\"nexusops-api\",http_route!=\"/metrics\"}[1m]))"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "reqps",
+                    "decimals": 2
+                }
+            }
+        },
+        {
+            "id": 3,
+            "title": "P95 Request Latency",
+            "type": "stat",
+            "gridPos": {
+                "x": 12,
+                "y": 0,
+                "w": 6,
+                "h": 5
+            },
+            "datasource": {
+                "type": "prometheus",
+                "uid": "nexusops-prometheus"
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"nexusops-api\",http_route!=\"/metrics\"}[5m]))) * 1000"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ms",
+                    "decimals": 2
+                }
+            }
+        },
+        {
+            "id": 4,
+            "title": "HTTP 5xx Error Rate",
+            "type": "stat",
+            "gridPos": {
+                "x": 18,
+                "y": 0,
+                "w": 6,
+                "h": 5
+            },
+            "datasource": {
+                "type": "prometheus",
+                "uid": "nexusops-prometheus"
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "100 * (sum(rate(http_server_request_duration_seconds_count{job=\"nexusops-api\",http_response_status_code=~\"5..\",http_route!=\"/metrics\"}[5m])) or 0 * sum(rate(http_server_request_duration_seconds_count{job=\"nexusops-api\",http_route!=\"/metrics\"}[5m]))) / sum(rate(http_server_request_duration_seconds_count{job=\"nexusops-api\",http_route!=\"/metrics\"}[5m]))"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "percent",
+                    "decimals": 2,
+                    "min": 0,
+                    "max": 100
+                }
+            }
+        },
+        {
+            "id": 5,
+            "title": "HTTP Request Rate by Endpoint",
+            "type": "timeseries",
+            "gridPos": {
+                "x": 0,
+                "y": 5,
+                "w": 12,
+                "h": 8
+            },
+            "datasource": {
+                "type": "prometheus",
+                "uid": "nexusops-prometheus"
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{job=\"nexusops-api\",http_route!=\"/metrics\"}[1m]))",
+                    "legendFormat": "{{http_route}}"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "reqps"
+                }
+            }
+        },
+        {
+            "id": 6,
+            "title": "Average HTTP Request Duration",
+            "type": "timeseries",
+            "gridPos": {
+                "x": 12,
+                "y": 5,
+                "w": 12,
+                "h": 8
+            },
+            "datasource": {
+                "type": "prometheus",
+                "uid": "nexusops-prometheus"
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "1000 * sum(rate(http_server_request_duration_seconds_sum{job=\"nexusops-api\",http_route!=\"/metrics\"}[1m])) / sum(rate(http_server_request_duration_seconds_count{job=\"nexusops-api\",http_route!=\"/metrics\"}[1m]))",
+                    "legendFormat": "Average latency"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ms"
+                }
+            }
+        },
+        {
+            "id": 7,
+            "title": "Managed Heap Size by Generation",
+            "type": "timeseries",
+            "gridPos": {
+                "x": 0,
+                "y": 13,
+                "w": 12,
+                "h": 8
+            },
+            "datasource": {
+                "type": "prometheus",
+                "uid": "nexusops-prometheus"
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "dotnet_gc_last_collection_heap_size_bytes{job=\"nexusops-api\"}",
+                    "legendFormat": "{{gc_heap_generation}}"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "bytes"
+                }
+            }
+        },
+        {
+            "id": 8,
+            "title": "Garbage Collection Rate",
+            "type": "timeseries",
+            "gridPos": {
+                "x": 12,
+                "y": 13,
+                "w": 12,
+                "h": 8
+            },
+            "datasource": {
+                "type": "prometheus",
+                "uid": "nexusops-prometheus"
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "rate(dotnet_gc_collections_total{job=\"nexusops-api\"}[1m])",
+                    "legendFormat": "{{gc_heap_generation}}"
+                }
+            ]
+        },
+        {
+            "id": 9,
+            "title": "Loaded .NET Assemblies",
+            "type": "stat",
+            "gridPos": {
+                "x": 0,
+                "y": 21,
+                "w": 6,
+                "h": 5
+            },
+            "datasource": {
+                "type": "prometheus",
+                "uid": "nexusops-prometheus"
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "dotnet_assembly_count{job=\"nexusops-api\"}"
+                }
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "color": {
+                        "mode": "fixed",
+                        "fixedColor": "blue"
+                    },
+                    "decimals": 0
+                }
+            }
+        },
+        {
+            "id": 10,
+            "title": "Exception Rate by Type",
+            "type": "timeseries",
+            "gridPos": {
+                "x": 6,
+                "y": 21,
+                "w": 18,
+                "h": 8
+            },
+            "datasource": {
+                "type": "prometheus",
+                "uid": "nexusops-prometheus"
+            },
+            "targets": [
+                {
+                    "refId": "A",
+                    "expr": "sum by (error_type) (rate(dotnet_exceptions_total{job=\"nexusops-api\"}[1m]))",
+                    "legendFormat": "{{error_type}}"
+                }
+            ]
+        }
+    ]
+}

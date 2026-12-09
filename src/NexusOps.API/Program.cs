@@ -6,8 +6,21 @@ using Scalar.AspNetCore;
 using NexusOps.API.Communication.Tcp;
 using NexusOps.API.Communication.Grpc;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using NexusOps.API.BackgroundServices;
+using NexusOps.API.Hubs;
+using NexusOps.API.Services;
+using NexusOps.Application.Interfaces.Services;
+using NexusOps.Application.Interfaces.Caching;
+using NexusOps.Infrastructure.Caching;
+using NexusOps.Application.Interfaces.Messaging;
+using NexusOps.Infrastructure.Messaging;
+using Serilog;
+using NexusOps.API.Middleware;
+using NexusOps.API.Observability;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddNexusOpsLogging();
 
 // Local gRPC development endpoints
 if (builder.Environment.IsDevelopment() &&
@@ -61,6 +74,48 @@ builder.Services.AddControllers()
 builder.Services.AddOpenApi();
 builder.Services.AddGrpc();
 
+// SignalR Real-Time Communication
+builder.Services.AddSignalR();
+
+builder.Services.AddSingleton<
+    SignalRRealtimeNotifier>();
+
+// RabbitMQ Messaging
+builder.Services
+    .AddOptions<RabbitMqOptions>()
+    .BindConfiguration(
+        RabbitMqOptions.SectionName)
+    .Validate(options =>
+        !options.Enabled ||
+        (
+            !string.IsNullOrWhiteSpace(
+                options.HostName) &&
+            !string.IsNullOrWhiteSpace(
+                options.UserName) &&
+            !string.IsNullOrWhiteSpace(
+                options.Password) &&
+            options.Port is >= 1 and <= 65535 &&
+            options.PublishTimeoutSeconds > 0
+        ),
+        "Invalid RabbitMQ configuration.")
+    .ValidateOnStart();
+
+if (builder.Configuration.GetValue<bool>(
+    "RabbitMQ:Enabled"))
+{
+    builder.Services.AddSingleton<
+        IEventPublisher,
+        RabbitMqEventPublisher>();
+
+    builder.Services.AddHostedService<
+        RabbitMqConsumerService>();
+}
+
+builder.Services.AddSingleton<
+    IRealtimeNotifier,
+    CompositeRealtimeNotifier>();
+
+
 // Global Exception Handling
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -76,6 +131,24 @@ var connectionString = builder.Configuration
 
 // Infrastructure Layer
 builder.Services.AddInfrastructure(connectionString);
+
+// Redis Distributed Caching
+if (builder.Configuration.GetValue<bool>("Redis:Enabled"))
+{
+    builder.Services.AddStackExchangeRedisCache(options =>
+    {
+        options.Configuration =
+            builder.Configuration["Redis:Configuration"];
+
+        options.InstanceName =
+            builder.Configuration["Redis:InstanceName"]
+                ?? "nexusops:";
+    });
+
+    builder.Services.AddSingleton<
+        ICacheService,
+        RedisCacheService>();
+}
 
 // TCP Communication
 builder.Services
@@ -98,8 +171,32 @@ builder.Services.AddScoped<TcpMessageHandler>();
 
 builder.Services.AddHostedService<TcpServerService>();
 
+// Device Monitoring
+builder.Services
+    .AddOptions<DeviceMonitoringOptions>()
+    .BindConfiguration(
+        DeviceMonitoringOptions.SectionName)
+    .Validate(options =>
+        options.OfflineTimeoutSeconds > 0,
+        "Offline timeout must be greater than zero.")
+    .Validate(options =>
+        options.CheckIntervalSeconds > 0,
+        "Check interval must be greater than zero.")
+    .ValidateOnStart();
+
+builder.Services
+    .AddHostedService<DeviceMonitoringService>();
+
+
+builder.AddNexusOpsHealthChecks();
+
+builder.AddNexusOpsMetrics();
 
 var app = builder.Build();
+
+app.UseMiddleware<CorrelationIdMiddleware>();
+
+app.UseSerilogRequestLogging();
 
 // Global Exception Handling Middleware
 app.UseExceptionHandler();
@@ -126,10 +223,22 @@ app.UseAuthorization();
 
 app.MapControllers();
 
+if (app.Environment.IsDevelopment())
+{
+    app.MapHub<NexusOpsHub>("/hubs/nexusops");
+}
+
 if (app.Environment.IsDevelopment() &&
     app.Configuration.GetValue<bool>("Grpc:Enabled"))
 {
     app.MapGrpcService<DeviceGrpcService>();
+}
+
+app.MapNexusOpsHealthChecks();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapPrometheusScrapingEndpoint();
 }
 
 app.Run();

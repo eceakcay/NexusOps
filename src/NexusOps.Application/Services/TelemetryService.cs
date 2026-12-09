@@ -7,6 +7,8 @@ using NexusOps.Application.Mappings;
 using NexusOps.Domain.Entities;
 using NexusOps.Domain.Enums;
 using NexusOps.Domain.Exceptions;
+using NexusOps.Application.Caching;
+using NexusOps.Application.Interfaces.Caching;
 
 namespace NexusOps.Application.Services;
 
@@ -17,17 +19,25 @@ public sealed class TelemetryService : ITelemetryService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAlertEvaluationService _alertEvaluationService;
 
+    private readonly ICacheService? _cacheService;
+
+    private static readonly TimeSpan LatestTelemetryCacheDuration =
+        TimeSpan.FromSeconds(30);
+
     public TelemetryService(
         IDeviceRepository deviceRepository,
         ITelemetryRepository telemetryRepository,
         IUnitOfWork unitOfWork,
-        IAlertEvaluationService alertEvaluationService)
+        IAlertEvaluationService alertEvaluationService,
+        ICacheService? cacheService = null)
     {
         _deviceRepository = deviceRepository;
         _telemetryRepository = telemetryRepository;
         _unitOfWork = unitOfWork;
         _alertEvaluationService = alertEvaluationService;
+        _cacheService = cacheService;
     }
+
 
 
     public async Task<TelemetryResponse> RecordAsync(
@@ -35,10 +45,12 @@ public sealed class TelemetryService : ITelemetryService
         CancellationToken cancellationToken = default)
     {
         var device = await GetDeviceOrThrowAsync(
-            request.DeviceId, cancellationToken);
+            request.DeviceId,
+            cancellationToken);
 
         ValidateMetricCompatibility(
-            device.Type, request.MetricType);
+            device.Type,
+            request.MetricType);
 
         var telemetry = new Telemetry(
             request.DeviceId,
@@ -49,18 +61,32 @@ public sealed class TelemetryService : ITelemetryService
         device.RecordHeartbeat();
 
         await _telemetryRepository.AddAsync(
-            telemetry, cancellationToken);
+            telemetry,
+            cancellationToken);
 
         _deviceRepository.Update(device);
 
         await _alertEvaluationService.EvaluateAsync(
-            telemetry, cancellationToken);
+            telemetry,
+            cancellationToken);
 
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);
 
+        if (_cacheService is not null)
+        {
+            var cacheKey = CacheKeys.LatestTelemetry(
+                request.DeviceId,
+                request.MetricType);
+
+            await _cacheService.RemoveAsync(
+                cacheKey,
+                CancellationToken.None);
+        }
+
         return telemetry.ToResponse();
     }
+
 
 
     public async Task<TelemetryResponse> GetByIdAsync(
@@ -101,10 +127,29 @@ public sealed class TelemetryService : ITelemetryService
         CancellationToken cancellationToken = default)
     {
         var device = await GetDeviceOrThrowAsync(
-            deviceId, cancellationToken);
+            deviceId,
+            cancellationToken);
 
         ValidateMetricCompatibility(
-            device.Type, metricType);
+            device.Type,
+            metricType);
+
+        var cacheKey = CacheKeys.LatestTelemetry(
+            deviceId,
+            metricType);
+
+        if (_cacheService is not null)
+        {
+            var cachedTelemetry =
+                await _cacheService.GetAsync<TelemetryResponse>(
+                    cacheKey,
+                    cancellationToken);
+
+            if (cachedTelemetry is not null)
+            {
+                return cachedTelemetry;
+            }
+        }
 
         var telemetry =
             await _telemetryRepository.GetLatestAsync(
@@ -112,8 +157,25 @@ public sealed class TelemetryService : ITelemetryService
                 metricType,
                 cancellationToken);
 
-        return telemetry?.ToResponse();
+        if (telemetry is null)
+        {
+            return null;
+        }
+
+        var response = telemetry.ToResponse();
+
+        if (_cacheService is not null)
+        {
+            await _cacheService.SetAsync(
+                cacheKey,
+                response,
+                LatestTelemetryCacheDuration,
+                cancellationToken);
+        }
+
+        return response;
     }
+
 
     public async Task<IReadOnlyList<TelemetryResponse>> GetByDateRangeAsync(
         Guid deviceId,

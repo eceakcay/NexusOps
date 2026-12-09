@@ -2,6 +2,7 @@
 using NexusOps.Simulator.Services;
 using NexusOps.Simulator.Communication.Tcp;
 using NexusOps.Simulator.Communication.Grpc;
+using NexusOps.Simulator.Communication.SignalR;
 
 Console.WriteLine("====================================");
 Console.WriteLine("     NEXUSOPS DEVICE SIMULATOR");
@@ -43,6 +44,18 @@ var simulationService =
 
 try
 {
+
+    if (args.Contains("--signalr"))
+    {
+        var listener = new SignalREventListener();
+
+        await listener.RunAsync(
+            "http://localhost:5104/hubs/nexusops",
+            cancellationTokenSource.Token);
+
+        return;
+    }
+
     var useTcp = args.Any(argument =>
         argument.Equals(
             "--tcp",
