@@ -51,6 +51,14 @@ public static class DependencyInjection
             IPasswordHasher,
             IdentityPasswordHasher>();
 
+        services.AddScoped<
+            IRefreshTokenRepository,
+            RefreshTokenRepository>();
+
+        services.AddScoped<
+            IRefreshTokenGenerator,
+            RefreshTokenGenerator>();
+
         return services;
     }
 }

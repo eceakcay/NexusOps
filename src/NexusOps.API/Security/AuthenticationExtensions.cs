@@ -27,10 +27,13 @@ public static class AuthenticationExtensions
                     options.SigningKey) &&
                 options.AccessTokenExpirationMinutes
                     is >= 1 and <= 60 &&
+                options.RefreshTokenExpirationDays
+                    is >= 1 and <= 30 &&
                 options.ClockSkewSeconds
                     is >= 0 and <= 60,
                 "Invalid JWT configuration.")
             .ValidateOnStart();
+
 
         var jwtOptions =
             jwtSection.Get<JwtOptions>()

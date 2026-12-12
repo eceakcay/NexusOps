@@ -25,6 +25,12 @@ public sealed class JwtOptions
         set;
     } = 30;
 
+    public int RefreshTokenExpirationDays
+    {
+        get;
+        set;
+    } = 7;
+
     public static bool HasValidSigningKey(
         string? signingKey)
     {
