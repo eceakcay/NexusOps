@@ -3,9 +3,11 @@ using Microsoft.Extensions.DependencyInjection;
 using NexusOps.Application.Interfaces;
 using NexusOps.Application.Interfaces.Repositories;
 using NexusOps.Application.Interfaces.Services;
+using NexusOps.Application.Interfaces.Security;
 using NexusOps.Infrastructure.Persistence;
 using NexusOps.Infrastructure.Persistence.Repositories;
 using NexusOps.Infrastructure.Services;
+using NexusOps.Infrastructure.Security;
 
 namespace NexusOps.Infrastructure;
 
@@ -20,17 +22,30 @@ public static class DependencyInjection
             options.UseNpgsql(connectionString);
         });
 
-        services.AddScoped<IDeviceRepository, DeviceRepository>();
+        services.AddScoped<
+            IDeviceRepository,
+            DeviceRepository>();
 
-        services.AddScoped<ITelemetryRepository, TelemetryRepository>();
+        services.AddScoped<
+            ITelemetryRepository,
+            TelemetryRepository>();
 
-        services.AddScoped<IAlertRepository, AlertRepository>();
+        services.AddScoped<
+            IAlertRepository,
+            AlertRepository>();
 
-        services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<
+            IUnitOfWork,
+            UnitOfWork>();
 
         services.AddScoped<
             IDeviceOfflineMonitor,
             DeviceOfflineMonitor>();
+
+        // Password Hashing
+        services.AddScoped<
+            IPasswordHasher,
+            IdentityPasswordHasher>();
 
         return services;
     }
