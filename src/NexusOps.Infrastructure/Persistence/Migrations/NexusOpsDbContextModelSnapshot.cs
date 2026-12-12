@@ -16,7 +16,7 @@ partial class NexusOpsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208121534_InitialCreate";
+    public override string LastMigrationId => "20261212212912_AddUsers";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -140,6 +140,53 @@ partial class NexusOpsDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("DeviceId", "MetricType", "Timestamp");
 
                 b.ToTable("TelemetryRecords");
+            });
+
+        modelBuilder.Entity("NexusOps.Domain.Entities.User", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Email")
+                    .IsRequired()
+                    .HasMaxLength(254)
+                    .HasColumnType("character varying(254)");
+
+                b.Property<string>("FullName")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTime?>("LastLoginAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("PasswordHash")
+                    .IsRequired()
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<int>("Role")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Email")
+                    .IsUnique();
+
+                b.HasIndex("IsActive");
+
+                b.HasIndex("Role");
+
+                b.ToTable("Users");
             });
 
         modelBuilder.Entity("NexusOps.Domain.Entities.Alert", b =>
