@@ -22,6 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\NexusOps.Domain\NexusOps.Domain.csproj" />
     <ProjectReference Include="..\..\src\NexusOps.Application\NexusOps.Application.csproj" />
+    <ProjectReference Include="..\..\src\NexusOps.Infrastructure\NexusOps.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
