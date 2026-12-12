@@ -16,7 +16,7 @@ partial class NexusOpsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261212212912_AddUsers";
+    public override string LastMigrationId => "20261212224027_AddRefreshTokens";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -110,6 +110,54 @@ partial class NexusOpsDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Devices");
             });
 
+        modelBuilder.Entity("NexusOps.Domain.Entities.RefreshToken", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime>("ExpiresAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("FamilyId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid?>("ReplacedByTokenId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime?>("RevokedAtUtc")
+                    .IsConcurrencyToken()
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("TokenHash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ExpiresAtUtc");
+
+                b.HasIndex("FamilyId");
+
+                b.HasIndex("ReplacedByTokenId");
+
+                b.HasIndex("TokenHash")
+                    .IsUnique();
+
+                b.HasIndex("UserId");
+
+                b.ToTable("RefreshTokens");
+            });
+
         modelBuilder.Entity("NexusOps.Domain.Entities.Telemetry", b =>
             {
                 b.Property<Guid>("Id")
@@ -194,6 +242,20 @@ partial class NexusOpsDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("NexusOps.Domain.Entities.Device", null)
                     .WithMany()
                     .HasForeignKey("DeviceId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("NexusOps.Domain.Entities.RefreshToken", b =>
+            {
+                b.HasOne("NexusOps.Domain.Entities.RefreshToken", null)
+                    .WithMany()
+                    .HasForeignKey("ReplacedByTokenId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("NexusOps.Domain.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
