@@ -35,6 +35,10 @@ public static class DependencyInjection
             AlertRepository>();
 
         services.AddScoped<
+            IUserRepository,
+            UserRepository>();
+
+        services.AddScoped<
             IUnitOfWork,
             UnitOfWork>();
 
