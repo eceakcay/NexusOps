@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -13,7 +14,12 @@ public sealed class NexusOpsApiFactory
 {
     private readonly string _connectionString;
 
-    public NexusOpsApiFactory(string connectionString)
+    private readonly string _jwtSigningKey =
+        Convert.ToBase64String(
+            RandomNumberGenerator.GetBytes(32));
+
+    public NexusOpsApiFactory(
+        string connectionString)
     {
         _connectionString = connectionString;
     }
@@ -26,6 +32,10 @@ public sealed class NexusOpsApiFactory
         builder.UseSetting(
             "ConnectionStrings:DefaultConnection",
             _connectionString);
+
+        builder.UseSetting(
+            "Jwt:SigningKey",
+            _jwtSigningKey);
 
         builder.ConfigureTestServices(services =>
         {

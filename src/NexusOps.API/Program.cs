@@ -17,6 +17,7 @@ using NexusOps.Infrastructure.Messaging;
 using Serilog;
 using NexusOps.API.Middleware;
 using NexusOps.API.Observability;
+using NexusOps.API.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -192,6 +193,8 @@ builder.AddNexusOpsHealthChecks();
 
 builder.AddNexusOpsMetrics();
 
+builder.AddNexusOpsAuthentication();
+
 var app = builder.Build();
 
 app.UseMiddleware<CorrelationIdMiddleware>();
@@ -218,6 +221,8 @@ if (!app.Environment.IsDevelopment() ||
 {
     app.UseHttpsRedirection();
 }
+
+app.UseAuthentication();
 
 app.UseAuthorization();
 

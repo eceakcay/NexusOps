@@ -12,6 +12,8 @@ Proje, Clean Architecture prensiplerine göre katmanlara ayrılmıştır ve veri
 - **Cihaz çevrimdışı tespiti** — belirli süre sinyal göndermeyen cihazlar arka plan servisiyle `Offline` işaretlenir
 - **SignalR ile gerçek zamanlı olaylar** — telemetri, cihaz durumu ve alarm değişiklikleri anlık yayınlanır
 - **Redis önbellekleme** — son telemetri sorguları için cache-aside stratejisi
+- **RabbitMQ mesajlaşma** — domain olayları topic exchange üzerinden yayınlanır, dead-letter desteğiyle tüketilir
+- **Gözlemlenebilirlik** — Serilog ile yapılandırılmış loglama, correlation ID, health check uç noktaları, OpenTelemetry metrikleri, Prometheus ve Grafana
 
 ---
 
@@ -30,6 +32,8 @@ Proje, Clean Architecture prensiplerine göre katmanlara ayrılmıştır ve veri
 - [Cihaz Çevrimdışı Tespiti](#cihaz-çevrimdışı-tespiti)
 - [Gerçek Zamanlı Olaylar (SignalR)](#gerçek-zamanlı-olaylar-signalr)
 - [Redis Önbellekleme](#redis-önbellekleme)
+- [RabbitMQ Mesajlaşma](#rabbitmq-mesajlaşma)
+- [Gözlemlenebilirlik](#gözlemlenebilirlik)
 - [Domain Modeli](#domain-modeli)
 - [Testler](#testler)
 
@@ -49,24 +53,28 @@ Proje, Clean Architecture prensiplerine göre katmanlara ayrılmıştır ve veri
 ┌─────────────────────────────────────────────────────────────────┐
 │ NexusOps.API     Controllers · TCP Server · gRPC Service        │
 │                  SignalR Hub · Device Monitoring Service        │
+│                  RabbitMQ Consumer · Health · Metrics · Logging │
 ├─────────────────────────────────────────────────────────────────┤
 │ NexusOps.Application  Services · DTOs · Mappings · Alert Rules  │
 ├─────────────────────────────────────────────────────────────────┤
 │ NexusOps.Domain       Entities · Enums · Domain Exceptions      │
 ├─────────────────────────────────────────────────────────────────┤
 │ NexusOps.Infrastructure  EF Core · Repositories · UoW · Redis   │
-│                          Device Offline Monitor                 │
-└───────────────┬─────────────────────────────────┬───────────────┘
-                ▼                                 ▼
-         PostgreSQL 17                        Redis 7.4
+│                          RabbitMQ Publisher · Offline Monitor   │
+└────────┬──────────────────────┬──────────────────────┬──────────┘
+         ▼                      ▼                      ▼
+   PostgreSQL 17            Redis 7.4             RabbitMQ 4
+
+        Prometheus (:9090) ──scrape /metrics──▶ API
+        Grafana    (:3000) ──────query───────▶ Prometheus
 ```
 
 | Katman | Sorumluluk |
 |---|---|
 | **Domain** | Entity'ler (`Device`, `Telemetry`, `Alert`), enum'lar ve iş kuralları. Hiçbir dış bağımlılığı yoktur. |
 | **Application** | İş servisleri, DTO'lar, mapper'lar, alarm kuralları, cache anahtarları; repository, Unit of Work, cache ve gerçek zamanlı bildirim arayüzleri. |
-| **Infrastructure** | EF Core `DbContext`, entity konfigürasyonları, migration'lar, repository'ler, Unit of Work (kayıt sonrası olay yayını), Redis cache servisi ve çevrimdışı cihaz izleyici. |
-| **API** | REST controller'ları, TCP sunucusu, gRPC servisi, SignalR hub'ı, cihaz izleme arka plan servisi, global hata yönetimi (ProblemDetails). |
+| **Infrastructure** | EF Core `DbContext`, entity konfigürasyonları, migration'lar, repository'ler, Unit of Work (kayıt sonrası olay yayını), Redis cache servisi, RabbitMQ publisher/topolojisi ve çevrimdışı cihaz izleyici. |
+| **API** | REST controller'ları, TCP sunucusu, gRPC servisi, SignalR hub'ı, arka plan servisleri (cihaz izleme, RabbitMQ consumer), health check'ler, metrikler, Serilog + correlation ID middleware, global hata yönetimi (ProblemDetails). |
 | **Simulator** | Birden fazla sanal cihazı simüle eden, API'ye telemetri gönderen ve SignalR olaylarını dinleyebilen konsol uygulaması. |
 
 ---
@@ -78,9 +86,13 @@ Proje, Clean Architecture prensiplerine göre katmanlara ayrılmıştır ve veri
 - gRPC (`Grpc.AspNetCore`, `Grpc.Net.Client`, Protocol Buffers)
 - ASP.NET Core SignalR (sunucu + `Microsoft.AspNetCore.SignalR.Client`)
 - Redis (`Microsoft.Extensions.Caching.StackExchangeRedis`)
+- RabbitMQ (`RabbitMQ.Client` 7)
+- Serilog (konsol + günlük dönen JSON dosyası)
+- OpenTelemetry (ASP.NET Core + runtime metrikleri, Prometheus exporter)
+- Prometheus 3.5, Grafana 12.1
 - OpenAPI + [Scalar](https://scalar.com) API dokümantasyonu
-- Docker Compose (PostgreSQL 17, Redis 7.4)
-- xUnit, Moq, Testcontainers (PostgreSQL, Redis), `Microsoft.AspNetCore.Mvc.Testing`
+- Docker Compose (PostgreSQL 17, Redis 7.4, RabbitMQ 4, Prometheus, Grafana)
+- xUnit, Moq, Testcontainers (PostgreSQL, Redis, RabbitMQ), `Microsoft.AspNetCore.Mvc.Testing`
 
 ---
 
@@ -88,18 +100,21 @@ Proje, Clean Architecture prensiplerine göre katmanlara ayrılmıştır ve veri
 
 ```
 NexusOps/
+├── monitoring/
+│   ├── prometheus/prometheus.yml   # Scrape yapılandırması
+│   └── grafana/provisioning/       # Datasource + hazır NexusOps dashboard'u
 ├── protos/
 │   └── nexusops.proto              # gRPC sözleşmesi (DeviceGateway)
 ├── src/
-│   ├── NexusOps.API/               # Web API, TCP, gRPC, SignalR hub, arka plan servisleri
+│   ├── NexusOps.API/               # Web API, TCP, gRPC, SignalR, arka plan servisleri, gözlemlenebilirlik
 │   ├── NexusOps.Application/       # Servisler, DTO'lar, alarm kuralları, arayüzler
 │   ├── NexusOps.Domain/            # Entity'ler ve enum'lar
-│   ├── NexusOps.Infrastructure/    # EF Core, repository'ler, migration'lar, Redis cache
+│   ├── NexusOps.Infrastructure/    # EF Core, repository'ler, migration'lar, Redis, RabbitMQ
 │   └── NexusOps.Simulator/         # Cihaz simülatörü ve SignalR dinleyicisi
 ├── tests/
-│   ├── NexusOps.UnitTests/         # Entity, servis, alarm kuralı ve cache birim testleri
-│   └── NexusOps.IntegrationTests/  # API, repository, persistence, SignalR, Redis testleri
-├── docker-compose.yml              # PostgreSQL + Redis
+│   ├── NexusOps.UnitTests/         # Entity, servis, alarm kuralı, cache ve mesajlaşma testleri
+│   └── NexusOps.IntegrationTests/  # API, repository, SignalR, Redis, RabbitMQ, gözlemlenebilirlik
+├── docker-compose.yml              # PostgreSQL, Redis, RabbitMQ, Prometheus, Grafana
 ├── dotnet-tools.json               # dotnet-ef yerel aracı
 ├── .env.example
 └── NexusOps.slnx
@@ -112,7 +127,7 @@ NexusOps/
 ### Gereksinimler
 
 - [.NET 11 SDK](https://dotnet.microsoft.com/download)
-- [Docker](https://www.docker.com/) (PostgreSQL, Redis ve entegrasyon testleri için)
+- [Docker](https://www.docker.com/) (altyapı servisleri ve entegrasyon testleri için)
 
 ### 1. Ortam değişkenleri
 
@@ -120,9 +135,9 @@ NexusOps/
 cp .env.example .env
 ```
 
-`.env` dosyasındaki `POSTGRES_PASSWORD` değerini kendi şifrenizle değiştirin.
+`.env` dosyasındaki `CHANGE_ME` değerlerini (`POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`) kendi şifrelerinizle değiştirin.
 
-### 2. PostgreSQL ve Redis'i başlatın
+### 2. Altyapı servislerini başlatın
 
 ```bash
 docker compose up -d
@@ -132,8 +147,11 @@ docker compose up -d
 |---|---|---|
 | PostgreSQL 17 | `127.0.0.1:5432` | Veriler `postgres_data` volume'ünde kalıcıdır |
 | Redis 7.4 | `127.0.0.1:6379` | Yalnızca önbellek: kalıcılık kapalı, 128 MB, `allkeys-lru` |
+| RabbitMQ 4 | `127.0.0.1:5672` (AMQP), `127.0.0.1:15672` (yönetim arayüzü) | Kullanıcı: `RABBITMQ_USER` / `RABBITMQ_PASSWORD` |
+| Prometheus 3.5 | `127.0.0.1:9090` | API'yi `host.docker.internal:5104/metrics` üzerinden 5 sn'de bir toplar, 7 gün saklar |
+| Grafana 12.1 | `127.0.0.1:3000` | Kullanıcı: `admin` / `GRAFANA_ADMIN_PASSWORD`; Prometheus datasource ve dashboard otomatik yüklenir |
 
-Her iki servis de yalnızca localhost üzerinden erişilebilir.
+Tüm servisler yalnızca localhost üzerinden erişilebilir.
 
 ### 3. Bağlantı dizesini ayarlayın
 
@@ -141,6 +159,12 @@ Bağlantı dizesi kaynak kodda tutulmaz; API projesi için **User Secrets** kull
 
 ```bash
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=nexusops;Username=postgres;Password=<şifreniz>" --project src/NexusOps.API
+```
+
+RabbitMQ kullanacaksanız şifresini de User Secrets ile verin (`appsettings.json` içinde boştur):
+
+```bash
+dotnet user-secrets set "RabbitMQ:Password" "<rabbitmq-şifreniz>" --project src/NexusOps.API
 ```
 
 ### 4. Migration'ları uygulayın
@@ -167,13 +191,15 @@ API varsayılan olarak `http://localhost:5104` adresinde çalışır. Developmen
 - Scalar arayüzü: `http://localhost:5104/scalar`
 
 - SignalR hub'ı: `http://localhost:5104/hubs/nexusops`
+- Health check: `http://localhost:5104/health` (ayrıntılı JSON), `/health/live`, `/health/ready`
+- Prometheus metrikleri: `http://localhost:5104/metrics`
 
 ### Opsiyonel özellikleri etkinleştirme
 
-TCP sunucusu, gRPC servisi, cihaz izleme ve Redis önbelleği varsayılan olarak **kapalıdır**. `appsettings.json` içinden ya da ortam değişkenleriyle açılabilir:
+TCP sunucusu, gRPC servisi, cihaz izleme, Redis önbelleği ve RabbitMQ varsayılan olarak **kapalıdır**. `appsettings.json` içinden ya da ortam değişkenleriyle açılabilir:
 
 ```bash
-TcpServer__Enabled=true Grpc__Enabled=true DeviceMonitoring__Enabled=true Redis__Enabled=true dotnet run --project src/NexusOps.API
+TcpServer__Enabled=true Grpc__Enabled=true DeviceMonitoring__Enabled=true Redis__Enabled=true RabbitMQ__Enabled=true dotnet run --project src/NexusOps.API
 ```
 
 | Ayar | Varsayılan | Açıklama |
@@ -191,6 +217,12 @@ TcpServer__Enabled=true Grpc__Enabled=true DeviceMonitoring__Enabled=true Redis_
 | `Redis:Enabled` | `false` | Redis önbelleğini etkinleştirir |
 | `Redis:Configuration` | `127.0.0.1:6379,abortConnect=false,...` | StackExchange.Redis bağlantı dizesi (2 sn timeout) |
 | `Redis:InstanceName` | `nexusops:` | Tüm anahtarlara eklenen önek |
+| `RabbitMQ:Enabled` | `false` | Olay yayınını (publisher) etkinleştirir |
+| `RabbitMQ:ConsumerEnabled` | `true` | RabbitMQ açıkken consumer arka plan servisini çalıştırır |
+| `RabbitMQ:HostName` / `Port` | `127.0.0.1` / `5672` | Broker adresi |
+| `RabbitMQ:UserName` / `Password` | `nexusops` / boş | Kimlik bilgileri (şifre User Secrets ile) |
+| `RabbitMQ:VirtualHost` | `/` | Virtual host |
+| `RabbitMQ:PublishTimeoutSeconds` | `5` | Publisher confirm bekleme süresi |
 
 gRPC açık olduğunda Kestrel iki port dinler: **5104** (HTTP/1.1 – REST, SignalR) ve **5105** (HTTP/2 – gRPC). SignalR hub'ı ve gRPC servisi yalnızca Development ortamında map edilir.
 
@@ -377,6 +409,81 @@ await connection.start();
 
 ---
 
+## RabbitMQ Mesajlaşma
+
+`RabbitMQ:Enabled=true` olduğunda, SignalR'a gönderilen her olay (`CompositeRealtimeNotifier` üzerinden) aynı zamanda RabbitMQ'ya da yayınlanır. Yayın, veritabanı commit'inden sonra yapılır; RabbitMQ hatası loglanır ama kayıt işlemini geri almaz.
+
+**Topoloji** (uygulama açılışında otomatik oluşturulur, hepsi `durable`):
+
+| Exchange / Kuyruk | Tür | Bağlama |
+|---|---|---|
+| `nexusops.events` | Topic exchange | — |
+| `nexusops.telemetry` | Kuyruk | `telemetry.#` |
+| `nexusops.alerts` | Kuyruk | `alert.#` |
+| `nexusops.devices` | Kuyruk | `device.#` |
+| `nexusops.dlx` | Fanout exchange (dead-letter) | — |
+| `nexusops.dead-letter` | Kuyruk | `nexusops.dlx` |
+
+**Routing key'ler:**
+
+| Olay | Routing key |
+|---|---|
+| `TelemetryReceived` | `telemetry.received` |
+| `DeviceStatusChanged` | `device.status.changed` |
+| `AlertCreated` | `alert.created` |
+| `AlertAcknowledged` | `alert.acknowledged` |
+| `AlertResolved` | `alert.resolved` |
+
+**Mesaj zarfı** (`IntegrationEvent`, JSON):
+
+```json
+{
+  "eventId": "…",
+  "eventType": "AlertCreated",
+  "occurredAtUtc": "2026-12-09T10:00:00Z",
+  "version": 1,
+  "payload": { }
+}
+```
+
+Publisher kalıcı (persistent) mesaj gönderir ve publisher confirm'lerini bekler. Consumer servisi üç kuyruğu `prefetch=10` ve manuel ack ile dinler; geçersiz mesajları (bozuk JSON, bilinmeyen sürüm, routing key uyuşmazlığı) `requeue: false` ile reddeder ve böylece mesaj `nexusops.dead-letter` kuyruğuna düşer. Yönetim arayüzü: `http://localhost:15672`.
+
+---
+
+## Gözlemlenebilirlik
+
+### Yapılandırılmış loglama (Serilog)
+
+- **Konsol:** `[HH:mm:ss SEV] [CorrelationId] Kaynak - Mesaj`
+- **Dosya:** `logs/nexusops-<tarih>.json` — Compact JSON, günlük dönen, 10 MB'ta bölünür, 14 dosya saklanır (`logs/` git'e eklenmez)
+- Her loga `Application` ve `Environment` alanları eklenir; HTTP istekleri `UseSerilogRequestLogging` ile tek satırda loglanır.
+
+### Correlation ID
+
+Her istek `X-Correlation-ID` başlığıyla izlenir. İstemci geçerli bir değer gönderirse (en fazla 64 karakter; harf, rakam, `-`, `_`) o kullanılır, aksi halde yeni bir ID üretilir. Değer yanıt başlığına eklenir ve isteğe ait tüm loglara `CorrelationId` olarak yazılır.
+
+```bash
+curl -i http://localhost:5104/api/devices -H "X-Correlation-ID: demo-123"
+```
+
+### Health check'ler
+
+| Uç nokta | İçerik | Not |
+|---|---|---|
+| `/health/live` | Yalnızca `api` | Process ayakta mı? |
+| `/health/ready` | `api` + `postgresql` | Veritabanı erişilemezse `Unhealthy` |
+| `/health` | Tüm kontroller, ayrıntılı JSON | Yalnızca Development |
+
+Redis ve RabbitMQ kontrolleri yalnızca ilgili özellik açıkken eklenir. Bu servisler düşerse durum `Unhealthy` değil `Degraded` olur, çünkü uygulama onlarsız da çalışabilir.
+
+### Metrikler, Prometheus ve Grafana
+
+OpenTelemetry; ASP.NET Core (istek sayısı, süre, durum kodları) ve .NET runtime (GC, heap, exception, assembly) metriklerini toplar ve `/metrics` adresinde Prometheus formatında sunar (yalnızca Development).
+
+`docker compose up -d` ile Prometheus ve Grafana da başlar. Grafana'da (`http://localhost:3000`) **NexusOps | System Monitoring** dashboard'u otomatik yüklenir. Panellerde API durumu, istek/saniye, P95 gecikme, 5xx hata oranı, endpoint bazında istek oranı, ortalama istek süresi, heap boyutu, GC oranı, yüklü assembly sayısı ve tür bazında exception oranı bulunur.
+
+---
+
 ## Domain Modeli
 
 **Entity'ler:** `Device`, `Telemetry`, `Alert`
@@ -399,5 +506,5 @@ await connection.start();
 dotnet test
 ```
 
-- **NexusOps.UnitTests** — Entity iş kuralları, servis katmanı, otomatik alarm değerlendirmesi ve telemetri önbellekleme davranışı (xUnit + Moq).
-- **NexusOps.IntegrationTests** — API uç noktaları, repository'ler, Unit of Work, referans bütünlüğü, çevrimdışı cihaz tespiti, SignalR olay iletimi ve Redis cache servisi. **Testcontainers** ile gerçek PostgreSQL ve Redis konteynerleri başlatır; bu yüzden Docker'ın çalışıyor olması gerekir.
+- **NexusOps.UnitTests** — Entity iş kuralları, servis katmanı, otomatik alarm değerlendirmesi, telemetri önbellekleme ve mesajlaşma (routing key, integration event) davranışı (xUnit + Moq).
+- **NexusOps.IntegrationTests** — API uç noktaları, repository'ler, Unit of Work, referans bütünlüğü, çevrimdışı cihaz tespiti, SignalR olay iletimi, Redis cache servisi, RabbitMQ yayın/tüketim ve dead-letter akışı, correlation ID, health check ve metrik uç noktaları. **Testcontainers** ile gerçek PostgreSQL, Redis ve RabbitMQ konteynerleri başlatır; bu yüzden Docker'ın çalışıyor olması gerekir.

@@ -11,11 +11,20 @@ public sealed class NexusOpsDbContext : DbContext
     {
     }
 
-    public DbSet<Device> Devices => Set<Device>();
+    public DbSet<Device> Devices =>
+        Set<Device>();
 
-    public DbSet<Telemetry> TelemetryRecords => Set<Telemetry>();
+    public DbSet<Telemetry> TelemetryRecords =>
+        Set<Telemetry>();
 
-    public DbSet<Alert> Alerts => Set<Alert>();
+    public DbSet<Alert> Alerts =>
+        Set<Alert>();
+
+    public DbSet<User> Users =>
+        Set<User>();
+
+    public DbSet<RefreshToken> RefreshTokens =>
+    Set<RefreshToken>();
 
     protected override void OnModelCreating(
         ModelBuilder modelBuilder)
