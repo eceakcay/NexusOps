@@ -94,6 +94,85 @@ public sealed class AuthenticationServiceTests
     }
 
     [Fact]
+    public async Task GetCurrentUserAsync_WithActiveUser_ShouldReturnUser()
+    {
+        var user = CreateUser();
+
+        _userRepository
+            .Setup(repository =>
+                repository.GetByIdAsync(
+                    user.Id,
+                    It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+
+        var result =
+            await _service.GetCurrentUserAsync(user.Id);
+
+        Assert.Equal(user.Id, result.Id);
+
+        Assert.Equal(user.FullName, result.FullName);
+
+        Assert.Equal(user.Email, result.Email);
+
+        Assert.Equal(user.Role, result.Role);
+    }
+
+    [Fact]
+    public async Task GetCurrentUserAsync_WithUnknownUser_ShouldFail()
+    {
+        var userId = Guid.NewGuid();
+
+        _userRepository
+            .Setup(repository =>
+                repository.GetByIdAsync(
+                    userId,
+                    It.IsAny<CancellationToken>()))
+            .ReturnsAsync((User?)null);
+
+        await Assert.ThrowsAsync<
+            AuthenticationFailedException>(
+                () => _service.GetCurrentUserAsync(
+                    userId));
+    }
+
+    [Fact]
+    public async Task GetCurrentUserAsync_WithInactiveUser_ShouldFail()
+    {
+        var user = CreateUser();
+
+        user.Deactivate();
+
+        _userRepository
+            .Setup(repository =>
+                repository.GetByIdAsync(
+                    user.Id,
+                    It.IsAny<CancellationToken>()))
+            .ReturnsAsync(user);
+
+        await Assert.ThrowsAsync<
+            AuthenticationFailedException>(
+                () => _service.GetCurrentUserAsync(
+                    user.Id));
+    }
+
+    [Fact]
+    public async Task GetCurrentUserAsync_WithEmptyUserId_ShouldFail()
+    {
+        await Assert.ThrowsAsync<
+            AuthenticationFailedException>(
+                () => _service.GetCurrentUserAsync(
+                    Guid.Empty));
+
+        _userRepository.Verify(
+            repository =>
+                repository.GetByIdAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+
+    [Fact]
     public async Task LoginAsync_WithValidCredentials_ShouldReturnTokens()
     {
         var user = CreateUser();
