@@ -24,6 +24,11 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
     {
         var (statusCode, title, detail) = exception switch
         {
+            AuthenticationFailedException => (
+                StatusCodes.Status401Unauthorized,
+                "Authentication Failed",
+                "Authentication failed."),
+
             NotFoundException => (
                 StatusCodes.Status404NotFound,
                 "Resource Not Found",
@@ -91,6 +96,12 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
             httpContext.TraceIdentifier;
 
         httpContext.Response.StatusCode = statusCode;
+
+        if (statusCode == StatusCodes.Status401Unauthorized)
+        {
+            httpContext.Response.Headers["WWW-Authenticate"] =
+                "Bearer";
+        }
 
         await httpContext.Response.WriteAsJsonAsync(
             problemDetails,
