@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using NexusOps.Application.Interfaces.Security;
 using NexusOps.Infrastructure.Security;
+using NexusOps.Application.Security;
+using Microsoft.Extensions.Options;
 
 namespace NexusOps.API.Security;
 
@@ -50,6 +52,20 @@ public static class AuthenticationExtensions
         builder.Services.AddScoped<
             IAccessTokenService,
             JwtAccessTokenService>();
+
+        builder.Services.AddScoped<AuthenticationOptions>(
+             serviceProvider =>
+             {
+                 var options = serviceProvider
+                   .GetRequiredService<IOptions<JwtOptions>>()
+                   .Value;
+
+                 return new AuthenticationOptions
+                 {
+                     RefreshTokenExpirationDays =
+                    options.RefreshTokenExpirationDays
+                 };
+             });
 
         builder.Services
             .AddAuthentication(

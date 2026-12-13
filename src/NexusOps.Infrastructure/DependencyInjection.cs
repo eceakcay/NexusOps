@@ -59,6 +59,10 @@ public static class DependencyInjection
             IRefreshTokenGenerator,
             RefreshTokenGenerator>();
 
+        services.AddScoped<
+            IAuthenticationTransaction,
+            AuthenticationTransaction>();
+
         return services;
     }
 }

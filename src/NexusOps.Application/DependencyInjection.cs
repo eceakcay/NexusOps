@@ -9,15 +9,25 @@ public static class DependencyInjection
     public static IServiceCollection AddApplication(
         this IServiceCollection services)
     {
-        services.AddScoped<IDeviceService, DeviceService>();
+        services.AddScoped<
+            IDeviceService,
+            DeviceService>();
 
-        services.AddScoped<ITelemetryService, TelemetryService>();
+        services.AddScoped<
+            ITelemetryService,
+            TelemetryService>();
 
-        services.AddScoped<IAlertService, AlertService>();
+        services.AddScoped<
+            IAlertService,
+            AlertService>();
 
         services.AddScoped<
             IAlertEvaluationService,
             AlertEvaluationService>();
+
+        services.AddScoped<
+            IAuthenticationService,
+            AuthenticationService>();
 
         return services;
     }
