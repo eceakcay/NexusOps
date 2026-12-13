@@ -275,6 +275,31 @@ public sealed class AuthenticationService
             cancellationToken);
     }
 
+    public async Task<AuthUserResponse> GetCurrentUserAsync(
+    Guid userId,
+    CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty)
+        {
+            throw new AuthenticationFailedException();
+        }
+
+        var user = await _userRepository.GetByIdAsync(
+            userId,
+            cancellationToken);
+
+        if (user is null || !user.IsActive)
+        {
+            throw new AuthenticationFailedException();
+        }
+
+        return new AuthUserResponse(
+            user.Id,
+            user.FullName,
+            user.Email,
+            user.Role);
+    }
+
     private async Task<AuthResponse>
         CreateSessionAsync(
             User user,
